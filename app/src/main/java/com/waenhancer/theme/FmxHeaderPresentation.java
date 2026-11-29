@@ -11,4 +11,22 @@ public final class FmxHeaderPresentation {
                 && upperBottom > upperTop && lowerBottom > lowerTop
                 && lowerTop >= upperTop && lowerBottom > upperBottom;
     }
+
+    public static int sideInset(int width, int preferred) {
+        return Math.min(preferred, Math.max(0, (width - 1) / 2));
+    }
+
+    /** Bridge brief recording gaps during a native backing handoff. */
+    public static boolean holdBacking(boolean live, long lastLiveFrame, long now) {
+        return live || lastLiveFrame >= 0L && now - lastLiveFrame <= 160L;
+    }
+
+    public record Padding(int start, int top, int end, int bottom) {
+        public Padding reserve(int backWidth, int actionsWidth, int gap, int cardWidth) {
+            int nextStart = Math.max(start, backWidth + gap);
+            int nextEnd = actionsWidth > 0 ? Math.max(end, actionsWidth + gap) : end;
+            if (nextStart + nextEnd >= cardWidth) return this;
+            return new Padding(nextStart, Math.max(top, gap), nextEnd, bottom);
+        }
+    }
 }

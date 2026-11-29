@@ -26,6 +26,14 @@ Device test order after installing the signed preview and restarting WhatsApp in
 
 Offline validation includes focused JUnit presentation and graph tests plus the repository source and compositor checks. Local Gradle initially failed while downloading its wrapper distribution. The existing PR workflow runs full Android unit tests, lint, compilation and the owner-signed preview job. Physical animation, hardware rendering and controls remain pending on the preview.
 
+### Follow-up from the first device preview
+
+The phone video showed the expanded photo overlapping Back and the expanded glass extending to the window edges. It also showed a dark horizontal strip around the compact/expanded switch. The native flat top and lower fills were restored as soon as the lower block stopped meeting the expanded geometry test, and both verified host layouts contain a separate, initially hidden FMX bottom divider. The video alone does not isolate the drawable responsible for each dark frame.
+
+The expanded panel uses the compact capsule's 6 dp side inset. The upper layout reserves each native toolbar control lane, a top gap and clearance for the avatar's overscan. It measures the name and subtitle inside the available width and restores the native padding on release or rebind. The FMX flat fills and the optional native divider remain suppressed while either glass surface is covering residual native FMX content. A capture gap of up to 160 ms can expose the existing wallpaper before native fills are restored. Search and release clear the ownership immediately. The Inspector can report `state=handoff` during this interval.
+
+Repeat the same slow drag in both directions and hold slightly before the compact switch. Verify the photo and Back have separate bounds, the expanded sides line up with the capsule, and the divider and flat strip stay out of the transition. Include a long contact name and a normal conversation in the device pass.
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.

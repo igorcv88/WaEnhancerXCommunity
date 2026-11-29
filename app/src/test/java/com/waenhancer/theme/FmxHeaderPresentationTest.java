@@ -1,5 +1,6 @@
 package com.waenhancer.theme;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -35,6 +36,31 @@ public class FmxHeaderPresentationTest {
         assertTrue(expanded(false, 1f, 0.1f, 330, 342, 1440));
         assertFalse(expanded(false, 1f, 0f, 335, 568, 1440));
         assertTrue(expanded(false, 1f, 1f, 335, 568, 1440));
+    }
+
+    @Test
+    public void expandedAndCompactShareSideInset() {
+        assertEquals(18, FmxHeaderPresentation.sideInset(1440, 18));
+        assertEquals(9, FmxHeaderPresentation.sideInset(20, 18));
+        assertEquals(0, FmxHeaderPresentation.sideInset(1, 18));
+    }
+
+    @Test
+    public void expandedHeaderReservesTheBackAndActionAreas() {
+        var original = new FmxHeaderPresentation.Padding(48, 0, 48, 12);
+        assertEquals(new FmxHeaderPresentation.Padding(168, 24, 289, 12),
+                original.reserve(144, 265, 24, 1440));
+        assertEquals(original, original.reserve(144, 265, 24, 450));
+        assertEquals(new FmxHeaderPresentation.Padding(168, 24, 48, 12),
+                original.reserve(144, 0, 24, 1440));
+    }
+
+    @Test
+    public void recordingHandoffKeepsBackingOnlyWithRecentLiveGlass() {
+        assertFalse(FmxHeaderPresentation.holdBacking(false, -1, 100));
+        assertTrue(FmxHeaderPresentation.holdBacking(true, -1, 100));
+        assertTrue(FmxHeaderPresentation.holdBacking(false, 100, 260));
+        assertFalse(FmxHeaderPresentation.holdBacking(false, 100, 261));
     }
 
     private static boolean expanded(boolean searching, float upperAlpha, float lowerAlpha,
