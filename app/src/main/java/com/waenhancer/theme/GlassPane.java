@@ -512,7 +512,7 @@ public final class GlassPane extends FrameLayout {
                     return true;
                 }
             }
-            boolean exact = optics.corrected && optics.geometry;
+            boolean exact = optics.exactLiveCapture();
             View captureSource = src;
             if (GlassProbe.enabled()) {
                 probeWaitReason = null;

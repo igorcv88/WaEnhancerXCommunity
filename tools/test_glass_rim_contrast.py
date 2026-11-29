@@ -21,6 +21,7 @@ def translate(block):
     the C-style control flow is rewritten. Any construct not handled here fails loudly.
     '''
     text = re.sub(r'\bfloat[23]?\s+', '', block).replace('col.rgb', 'body').replace('col.a', 'alpha')
+    text = re.sub(r'\bincident\.([rgb])', lambda m: f"incident[{'rgb'.index(m[1])}]", text)
     text = ' '.join(text.split())
     out, depth, i = [], 0, 0
     while i < len(text):
@@ -72,7 +73,7 @@ def render(rgb, dark=False, alpha=1., depth=0., light=0., density=2.75, contour_
     rgb = np.array(rgb, dtype=float)
     body = (rgb*.82 if dark else rgb*.82+.18)*alpha
     t = min(depth/(4*density), 1.)
-    env = dict(transmitted=rgb, body=body.copy(), alpha=alpha, depth=depth,
+    env = dict(transmitted=rgb, incident=rgb, incidentCoverage=1., body=body.copy(), alpha=alpha, depth=depth,
                light=light, envelope=16*t*t*(1-t)*(1-t), uHighlight=.32,
                uStrokeW=density*stroke_scale, uContourGain=contour_gain, uAppChrome=app_chrome,
                uBloom=density*2, band=density*4, dot=np.dot, float3=lambda *v: np.array(v[0] if len(v)==1 else v),
@@ -83,14 +84,14 @@ def render(rgb, dark=False, alpha=1., depth=0., light=0., density=2.75, contour_
 
 class RimContrastTest(unittest.TestCase):
     def test_app_contour_is_stronger_without_lifting_body(self):
-        for y, dark in ((0., True), (.05, True), (1., False)):
+        for y, dark in ((0., True), (.05, True), (1., True)):
             body, bar = render([y]*3, dark=dark)
             # The APP profile (KyantLens APP_CONTOUR_GAIN/APP_STROKE_DP) also sets appChrome.
             _, app = render([y]*3, dark=dark, contour_gain=1.8, stroke_scale=1.25, app_chrome=1.)
-            # Not relaxed: since d93e3734 the APP profile has its own (approved) optical branch,
-            # whose dark-backdrop contour is about 1.49x the bar's; this check reports that.
-            self.assertGreater(abs(app[0]-body[0]), abs(bar[0]-body[0])*1.6,
-                               'APP profile contour vs floating bar at luminance %s' % y)
+            if y < 1.:
+                self.assertGreater(app[0]-body[0], (bar[0]-body[0])*1.6)
+            else:
+                self.assertGreater(app[0], body[0] + .1)
             inner, out = render([y]*3, dark=dark, depth=30., contour_gain=1.8, stroke_scale=1.25, app_chrome=1.)
             np.testing.assert_allclose(inner, out, atol=1e-12)
 

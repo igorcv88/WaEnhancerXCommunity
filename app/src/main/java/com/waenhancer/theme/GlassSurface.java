@@ -97,6 +97,7 @@ public final class GlassSurface {
         final float cornerRadiusDp;
         final boolean elevated;
         final boolean takeOverTargetBackground;
+        final boolean appPerimeter;
 
         private Config(Builder builder) {
             this.spec = builder.spec;
@@ -104,6 +105,7 @@ public final class GlassSurface {
             this.cornerRadiusDp = builder.cornerRadiusDp;
             this.elevated = builder.elevated;
             this.takeOverTargetBackground = builder.takeOverTargetBackground;
+            this.appPerimeter = builder.appPerimeter;
         }
 
         /**
@@ -123,6 +125,7 @@ public final class GlassSurface {
             private float cornerRadiusDp = 0f;
             private boolean elevated = true;
             private boolean takeOverTargetBackground = true;
+            private boolean appPerimeter;
 
             private Builder(Supplier<GlassSpec> spec) {
                 this.spec = spec;
@@ -156,6 +159,12 @@ public final class GlassSurface {
              */
             public Builder takeOverTargetBackground(boolean value) {
                 this.takeOverTargetBackground = value;
+                return this;
+            }
+
+            /** Uses the shared app perimeter with this view's existing capture and blur. */
+            public Builder appPerimeter() {
+                this.appPerimeter = true;
                 return this;
             }
 
@@ -361,7 +370,7 @@ public final class GlassSurface {
 
             boolean lensRunning = false;
             if (wantsLens) {
-                lensRunning = LiquidLens.apply(blurView, spec, cornerRadiusPx(), density());
+                lensRunning = LiquidLens.apply(blurView, spec, cornerRadiusPx(), density(), config.appPerimeter);
                 // A lens that has not run yet because the surface is not measured keeps its slot;
                 // the next layout pass is what it is waiting for. A lens the driver rejected does
                 // not: isSupported() goes false for the whole process, and the slot has to go back
@@ -688,7 +697,7 @@ public final class GlassSurface {
             // The adapted tint reaches a lensed surface through the shader's uniform, and
             // fillColor is part of the lens's cache key, so re-applying is what installs it.
             if (lensed) {
-                LiquidLens.apply(blurView, spec, cornerRadiusPx(), density());
+                LiquidLens.apply(blurView, spec, cornerRadiusPx(), density(), config.appPerimeter);
             }
             paint(spec, lensed);
             host.invalidate();

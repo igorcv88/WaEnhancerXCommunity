@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -105,6 +106,7 @@ final class BehindRecorder {
     private static final RectF CHILD_RECT = new RectF();
     private static final List<View> PATH = new ArrayList<>();
     private static final List<View> ELIGIBLE = new ArrayList<>();
+    private static final Comparator<View> BY_Z = (a, b) -> Float.compare(a.getZ(), b.getZ());
 
     /**
      * Order in which a ViewGroup draws two children with default drawing order: by Z, then by
@@ -176,8 +178,8 @@ final class BehindRecorder {
                 if (containsAny(child, forbidden)) continue;
                 ELIGIBLE.add(child);
             }
-            ELIGIBLE.sort((a, b) -> compareDrawOrder(a.getZ(), group.indexOfChild(a),
-                    b.getZ(), group.indexOfChild(b)));
+            // Stable sort retains child index order when the Z values are equal.
+            ELIGIBLE.sort(BY_Z);
             for (View child : ELIGIBLE) {
                 place(child);
                 int save = child.getAlpha() < 1f

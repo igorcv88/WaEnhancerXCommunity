@@ -2,6 +2,12 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Liquid Glass perimeter (2026-11-29)
+
+- Branch `fix/liquid-glass-perimeter`, based on `master@b0a04ae2`. The app-wide optical change targets master independently of #179's FMX layout. Expanded FMX consumes the shared pane if its branch is also present. Owner instruction supersedes the AGENTS ready-for-review default. Keep the optics PR in draft for physical validation.
+- OneMate records padded inputs with exact placement, preserves blur and tint, and applies a bounded refraction band plus local incident lighting. Coverage recovery uses only the same blurred source. The approved navigation body and selected capsule use their existing optical profiles.
+- [Audit and physical checks](docs/GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.

@@ -113,7 +113,7 @@ public class KyantLensTest {
         GlassSpec spec = GlassSpec.resolve(GlassSpec.Variant.LIQUID, true, 0, 0, 10f, true, false);
         for (float density : new float[]{1f, 2f, 2.75f, 3.5f}) {
             KyantLens.Params bar = KyantLens.surface(spec, 160, density, 46);
-            KyantLens.Params app = KyantLens.appSurface(spec, 160, density, 46);
+            KyantLens.Params app = KyantLens.appSurface(spec, 320, 160, 80f, density, 46);
             assertEquals(10f * density * 0.45f, bar.blurRadius * 0.57735f + 0.5f, 1e-4f);
             assertEquals(30f * density * 0.45f, app.blurRadius * 0.57735f + 0.5f, 1e-4f);
             assertEquals(1.6f, bar.contourGain, 0f);
@@ -122,11 +122,11 @@ public class KyantLensTest {
             assertEquals(1.25f * density, app.strokeWidth, 0f);
             assertEquals(bar.tint, app.tint);
             assertEquals(bar.saturation, app.saturation, 0f);
-            assertEquals(bar.refractHeight, app.refractHeight, 0f);
+            assertEquals(Math.min(24f * density, 64f), app.refractHeight, 0f);
             assertEquals(0f, bar.appChrome, 0f);
             assertEquals(1f, app.appChrome, 0f);
             assertEquals(0.65f * 24f * density, bar.refractAmount, 0.001f);
-            assertEquals(0.95f * 24f * density, app.refractAmount, 0.001f);
+            assertEquals(0.55f * app.refractHeight, app.refractAmount, 0.001f);
             assertTrue(KyantLens.appPadding(density) >= 3f * 30f * density * 0.45f);
             assertTrue(KyantLens.appPadding(density) > KyantLens.padding(density));
             assertNotEquals(bar.key(), app.key());
@@ -134,10 +134,21 @@ public class KyantLensTest {
     }
 
     @Test
+    public void appBandIsBoundedByTheShortAxisAndCornerCurvature() {
+        KyantLens.Params p = new KyantLens.Params();
+        KyantLens.setAppBand(p, 30, 160, 15f, 72f, 72f);
+        assertEquals(12f, p.refractHeight, 0f);
+        assertEquals(6.6f, p.refractAmount, 1e-5f);
+        KyantLens.setAppBand(p, 240, 160, 5f, 72f, 72f);
+        assertEquals(5f, p.refractHeight, 0f);
+        assertEquals(2.75f, p.refractAmount, 0f);
+    }
+
+    @Test
     public void rimControlScalesBothSurfaceFamiliesWithoutChangingGlassBody() {
         GlassSpec spec = GlassSpec.resolve(GlassSpec.Variant.LIQUID, true, 0, 0, 10f, true, false);
         KyantLens.Params baseline = KyantLens.surface(spec, 140, 3f, 46);
-        KyantLens.Params baselineApp = KyantLens.appSurface(spec, 140, 3f, 46);
+        KyantLens.Params baselineApp = KyantLens.appSurface(spec, 320, 140, 70f, 3f, 46);
         KyantLens.publishRimIntensity(0f);
         KyantLens.Params off = KyantLens.surface(spec, 140, 3f, 46);
         assertEquals(0f, off.contourGain, 0f);
@@ -146,7 +157,7 @@ public class KyantLensTest {
         assertEquals(baseline.blurRadius, off.blurRadius, 0f);
         assertEquals(baseline.refractAmount, off.refractAmount, 0f);
         KyantLens.publishRimIntensity(2f);
-        KyantLens.Params bright = KyantLens.appSurface(spec, 140, 3f, 46);
+        KyantLens.Params bright = KyantLens.appSurface(spec, 320, 140, 70f, 3f, 46);
         assertEquals(baselineApp.contourGain * 2f, bright.contourGain, 1e-5f);
         assertEquals(baselineApp.highlight * 2f, bright.highlight, 1e-5f);
         assertEquals(baselineApp.blurRadius, bright.blurRadius, 0f);

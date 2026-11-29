@@ -229,7 +229,7 @@ public class NativeBubbleGlassTest {
         String glass = read("src/main/java/com/waenhancer/theme/NativeBubbleGlass.java");
         int prep = glass.indexOf("void prepare(Drawable bubble");
         String body = glass.substring(prep, glass.indexOf("void retexture(", prep));
-        assertTrue(body.contains("KyantLens.appSurface(spec, silhouette.height(), density,"));
+        assertTrue(body.contains("KyantLens.appSurface(spec, silhouette.width(), silhouette.height(), silhouette.radius, density,"));
         assertFalse("no forced native-colour veil", body.contains("VEIL_MIN"));
         // Bubble Colors never change the wash's opacity (owner 2026-11-03: a boosted pigment wash
         // made tinted bubbles opaque); only its colour follows the untinted material.

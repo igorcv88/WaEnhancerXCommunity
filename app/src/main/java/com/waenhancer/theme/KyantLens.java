@@ -46,6 +46,9 @@ public final class KyantLens {
     /** Set once a device refuses the program; surfaces then keep the classic renderer. */
     private static volatile boolean broken;
 
+    private static final float APP_MAX_SHIFT_FRACTION = 0.55f;
+    private static final float APP_MAX_BAND_FRACTION = 0.40f;
+
     static final String SHADER = ""
             + "uniform shader content;\n"
             + "uniform float2 uSize;\n"
@@ -128,28 +131,42 @@ public final class KyantLens {
             + "    float depth = max(-sd, 0.0);\n"
             + "    if (uRefractH > 0.0 && uRefractA > 0.0 && depth < uRefractH && outside < 0.5) {\n"
             + "        float x = 1.0 - depth / uRefractH;\n"
-            + "        float d = (1.0 - sqrt(max(1.0 - x * x, 0.0))) * uRefractA;\n"
-            + "        float gr = min(r * 1.5, min(hs.x, hs.y));\n"
-            + "        float pl = length(p);\n"
-            + "        float2 g = gradRR(p, hs, gr) + uDepth * (pl > 0.0001 ? p / pl : float2(0.0));\n"
-            + "        float gl = length(g);\n"
-            + "        g = gl > 0.0001 ? g / gl : float2(0.0);\n"
-            + "        float2 rc = coord - d * g;\n"
-            + "        if (uChroma > 0.0) {\n"
-            + "            float2 dv = -d * g * (uChroma * (p.x * p.y) / max(hs.x * hs.y, 1.0));\n"
-            + "            float4 c0 = float4(content.eval(rc + dv));\n"
-            + "            float4 c1 = float4(content.eval(rc + dv * (2.0 / 3.0)));\n"
-            + "            float4 c2 = float4(content.eval(rc + dv * (1.0 / 3.0)));\n"
-            + "            float4 c3 = float4(content.eval(rc));\n"
-            + "            float4 c4 = float4(content.eval(rc - dv * (1.0 / 3.0)));\n"
-            + "            float4 c5 = float4(content.eval(rc - dv * (2.0 / 3.0)));\n"
-            + "            float4 c6 = float4(content.eval(rc - dv));\n"
-            + "            col.r = c0.r / 3.5 + c1.r / 3.5 + c2.r / 3.5 + c6.r / 7.0;\n"
-            + "            col.g = c1.g / 7.0 + c2.g / 3.5 + c3.g / 3.5 + c4.g / 3.5;\n"
-            + "            col.b = c4.b / 3.0 + c5.b / 3.0 + c6.b / 3.0;\n"
-            + "            col.a = (c0.a + c1.a + c2.a + c3.a + c4.a + c5.a + c6.a) / 7.0;\n"
+            + "        if (uAppChrome > 0.5) {\n"
+            // A smooth, bounded inward map magnifies the already blurred image. Its
+            // normal derivative stays positive, so it cannot fold the source over itself.
+            + "            float d = uRefractA * x * x * (3.0 - 2.0 * x);\n"
+            + "            float2 n = gradRR(p, hs, r);\n"
+            + "            col = float4(content.eval(coord - d * n));\n"
+            // A partial source can leave the shifted sample less covered than the body.
+            // Restore only coverage present at this position in the same blurred input.
+            + "            if (col.a < 0.999) {\n"
+            + "                float4 base = float4(content.eval(coord));\n"
+            + "                col += base * (max(base.a - col.a, 0.0) / max(base.a, 0.0001));\n"
+            + "            }\n"
             + "        } else {\n"
-            + "            col = float4(content.eval(rc));\n"
+            + "            float d = (1.0 - sqrt(max(1.0 - x * x, 0.0))) * uRefractA;\n"
+            + "            float gr = min(r * 1.5, min(hs.x, hs.y));\n"
+            + "            float pl = length(p);\n"
+            + "            float2 g = gradRR(p, hs, gr) + uDepth * (pl > 0.0001 ? p / pl : float2(0.0));\n"
+            + "            float gl = length(g);\n"
+            + "            g = gl > 0.0001 ? g / gl : float2(0.0);\n"
+            + "            float2 rc = coord - d * g;\n"
+            + "            if (uChroma > 0.0) {\n"
+            + "                float2 dv = -d * g * (uChroma * (p.x * p.y) / max(hs.x * hs.y, 1.0));\n"
+            + "                float4 c0 = float4(content.eval(rc + dv));\n"
+            + "                float4 c1 = float4(content.eval(rc + dv * (2.0 / 3.0)));\n"
+            + "                float4 c2 = float4(content.eval(rc + dv * (1.0 / 3.0)));\n"
+            + "                float4 c3 = float4(content.eval(rc));\n"
+            + "                float4 c4 = float4(content.eval(rc - dv * (1.0 / 3.0)));\n"
+            + "                float4 c5 = float4(content.eval(rc - dv * (2.0 / 3.0)));\n"
+            + "                float4 c6 = float4(content.eval(rc - dv));\n"
+            + "                col.r = c0.r / 3.5 + c1.r / 3.5 + c2.r / 3.5 + c6.r / 7.0;\n"
+            + "                col.g = c1.g / 7.0 + c2.g / 3.5 + c3.g / 3.5 + c4.g / 3.5;\n"
+            + "                col.b = c4.b / 3.0 + c5.b / 3.0 + c6.b / 3.0;\n"
+            + "                col.a = (c0.a + c1.a + c2.a + c3.a + c4.a + c5.a + c6.a) / 7.0;\n"
+            + "            } else {\n"
+            + "                col = float4(content.eval(rc));\n"
+            + "            }\n"
             + "        }\n"
             + "    } else {\n"
             + "        col = float4(content.eval(coord));\n"
@@ -193,7 +210,16 @@ public final class KyantLens {
             + "                    + l2 * l2 * l2 * l2 * uLight2I;\n"
             // The reflected colour and intensity follow the live backdrop. No timer or
             // extra capture: scrolling changes the same samples used by the glass body.
-            + "        float luminance = dot(transmitted, float3(0.2126, 0.7152, 0.0722));\n"
+            + "        float3 incident = transmitted;\n"
+            + "        float incidentCoverage = 1.0;\n"
+            // Project to the nearest outline, half a pixel inside it. The rim sees
+            // light entering there, independently of where the bevel bends the image.
+            + "        if (uAppChrome > 0.5 && depth < band * 2.0) {\n"
+            + "            float4 entry = float4(content.eval(coord - n * (sd + 0.5)));\n"
+            + "            incident = clamp(entry.rgb / max(entry.a, 0.0001), 0.0, 1.0);\n"
+            + "            incidentCoverage = entry.a;\n"
+            + "        }\n"
+            + "        float luminance = dot(incident, float3(0.2126, 0.7152, 0.0722)) * incidentCoverage;\n"
             + "        float response = mix(0.35, 1.0, smoothstep(0.0, 0.75, luminance));\n"
             // A nonzero all-angle floor keeps dark/back-facing edges visible. Gaussian
             // falloff starts at the actual outline: no inset stroke or second contour.
@@ -221,7 +247,9 @@ public final class KyantLens {
             // Keep the approved floating navbar's previous contour calculation unchanged.
             + "            float reflection = clamp(contour * contourGain + bevelGain * 0.5\n"
             + "                    + glint * (0.18 / 0.14), 0.0, 0.82);\n"
-            + "            float3 reflected = mix(float3(1.0), transmitted, 0.12) * col.a;\n"
+            + "            float peak = max(max(incident.r, incident.g), incident.b);\n"
+            + "            float3 hue = incident / max(peak, 0.0001);\n"
+            + "            float3 reflected = mix(float3(1.0), hue, 0.12 * whiteEdge) * col.a;\n"
             + "            col.rgb += max(reflected - col.rgb, float3(0.0)) * reflection;\n"
             + "        } else {\n"
             + "            float reflection = clamp(contour * contourGain + bevelGain * 0.45 + glint, 0.0, 0.62);\n"
@@ -414,6 +442,10 @@ public final class KyantLens {
         return Math.max(0f, (sigma - 0.5f) / SKIA_RADIUS_SCALE);
     }
 
+    static float appBlurRadiusPx(float density) {
+        return blurRadiusPx(density, APP_BLUR_DP);
+    }
+
     /** Recording margin the blur needs at the rim, in px. */
     static int padding(float density) {
         return padding(density, BLUR_DP);
@@ -463,16 +495,28 @@ public final class KyantLens {
     }
 
     /** Non-navbar app chrome: stronger blur and contour, with the same neutral body. */
-    static Params appSurface(GlassSpec spec, int height, float density, int surfaceAlpha255) {
+    static Params appSurface(GlassSpec spec, int width, int height, float radius,
+                             float density, int surfaceAlpha255) {
         Params p = surface(spec, height, density, surfaceAlpha255);
-        p.appChrome = 1f;
-        p.blurRadius = blurRadiusPx(density, APP_BLUR_DP);
-        // The former 15.6dp displacement acted on an already 30dp-blurred recording: its
-        // refraction was nearly invisible. This remains inward-only and bounded to 24dp.
-        p.refractAmount = REFRACTION_DP * density * 0.95f;
+        useAppPerimeter(p, width, height, radius, density);
+        p.blurRadius = appBlurRadiusPx(density);
         p.strokeWidth = APP_STROKE_DP * density;
         p.contourGain = APP_CONTOUR_GAIN * rimIntensity;
         return p;
+    }
+
+    static void useAppPerimeter(Params params, int width, int height, float radius, float density) {
+        params.appChrome = 1f;
+        setAppBand(params, width, height, radius, REFRACTION_DP * density, REFRACTION_DP * density);
+    }
+
+    /** Caps the inward map before it can cross the medial axis of the surface. */
+    static void setAppBand(Params params, int width, int height, float radius,
+                           float requestedBand, float requestedShift) {
+        float band = Math.min(requestedBand, Math.min(width, height) * APP_MAX_BAND_FRACTION);
+        if (radius > 0f) band = Math.min(band, radius);
+        params.refractHeight = band;
+        params.refractAmount = Math.min(requestedShift, APP_MAX_SHIFT_FRACTION * band);
     }
 
     /**

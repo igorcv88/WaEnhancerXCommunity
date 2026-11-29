@@ -239,6 +239,7 @@ public class ConversationScrollButtonGlass extends Feature {
                 // Round. GlassSurface clamps to half the height, which on a square is a circle, so
                 // no arithmetic about this shape is written here.
                 .cornerRadiusDp(1000f)
+                .appPerimeter()
                 .elevated(true)
                 .takeOverTargetBackground(true)
                 .build();

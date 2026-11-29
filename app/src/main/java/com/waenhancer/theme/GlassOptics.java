@@ -208,6 +208,11 @@ public final class GlassOptics {
         return true;
     }
 
+    /** Match the active GPU backend's coordinate and overscan contract. */
+    boolean exactLiveCapture() {
+        return (oneMate && KyantLens.isAvailable()) || (corrected && geometry);
+    }
+
     /** Changes every time {@link #publish} changes the switches. */
     public static int revision() {
         return revision;

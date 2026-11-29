@@ -231,6 +231,10 @@ final class LiveBackdrop {
 
     /** Margin around the surface in the current recording, in px. */
     private int contentPadding;
+    private GlassSpec oneMateSpec;
+    private KyantLens.Params oneMateParams, installedOneMateParams;
+    private float oneMateDensity, oneMateRadius, oneMateRim, oneMateHue;
+    private int oneMateAlpha, oneMateWidth, oneMateHeight;
 
     private boolean captureCorrected(int width, int height, float radiusPx, float density,
                                      GlassSpec spec, Painter painter, GlassOptics optics) {
@@ -330,8 +334,24 @@ final class LiveBackdrop {
             glassNode.endRecording();
         }
         if (oneMate == null) oneMate = new KyantLens();
-        KyantLens.Params params = KyantLens.appSurface(spec, height, density, KyantLens.surfaceAlpha255());
-        boolean changed = oneMate.update(params, width, height, radiusPx, padding, padding);
+        int alpha = KyantLens.surfaceAlpha255();
+        float rim = KyantLens.rimIntensity();
+        float hue = KyantLens.bubbleColourAmount();
+        if (oneMateParams == null || !spec.equals(oneMateSpec) || width != oneMateWidth
+                || height != oneMateHeight || radiusPx != oneMateRadius || density != oneMateDensity
+                || alpha != oneMateAlpha || rim != oneMateRim || hue != oneMateHue) {
+            oneMateParams = KyantLens.appSurface(spec, width, height, radiusPx, density, alpha);
+            oneMateSpec = spec;
+            oneMateDensity = density;
+            oneMateRadius = radiusPx;
+            oneMateAlpha = alpha;
+            oneMateWidth = width;
+            oneMateHeight = height;
+            oneMateRim = rim;
+            oneMateHue = hue;
+        }
+        boolean changed = (!oneMateInstalled || oneMateParams != installedOneMateParams)
+                && oneMate.update(oneMateParams, width, height, radiusPx, padding, padding);
         if (oneMate.effect() == null) {
             // Refused program: the next capture takes the classic path (KyantLens.isAvailable()).
             hasContent = false;
@@ -341,6 +361,7 @@ final class LiveBackdrop {
             glassNode.setRenderEffect(oneMate.effect());
             effectRebuilds++;
             oneMateInstalled = true;
+            installedOneMateParams = oneMateParams;
             correctedInstalled = false;
             effectSpec = null;
         }
@@ -403,7 +424,15 @@ final class LiveBackdrop {
                         : correctedInstalled ? "v2" : "legacy")
                 + " captureGeneration=" + captureGeneration + " rebuilds=" + effectRebuilds
                 + " materialRevision=" + GlassOptics.revision()
-                + " captureSize=" + contentWidth + "x" + contentHeight;
+                + " captureSize=" + contentWidth + "x" + contentHeight
+                + " paddingPx=" + contentPadding
+                + (oneMateInstalled && installedOneMateParams != null
+                    ? " blurRadiusPx=" + installedOneMateParams.blurRadius
+                        + " refractBandPx=" + installedOneMateParams.refractHeight
+                        + " refractMaxPx=" + installedOneMateParams.refractAmount
+                        + " cornerPx=" + oneMateRadius + " light=blurred-outline"
+                        + " transform=global-to-local mask=rounded-sdf"
+                    : "");
     }
 
     void release() {

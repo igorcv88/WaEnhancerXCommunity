@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 SOURCES = [
     ("app/src/main/java/com/waenhancer/theme/LiquidLens.java", "SHADER"),
@@ -20,7 +21,7 @@ SOURCES = [
 
 
 def extract(path, name):
-    text = open(path, encoding="utf-8").read()
+    text = Path(path).read_text(encoding="utf-8")
     start = re.search(r"\b" + name + r"\s*=\s*\"\"", text)
     if not start:
         raise SystemExit("constant %s not found in %s" % (name, path))

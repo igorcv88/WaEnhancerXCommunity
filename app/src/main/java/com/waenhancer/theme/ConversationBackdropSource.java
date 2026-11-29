@@ -215,8 +215,8 @@ public final class ConversationBackdropSource {
         probe("SOURCE_INVALIDATED", "revision="+epoch.revision()+(desired==null ? " unsupported" : ""));
         start();
     }
-    public static float blurRadius(GlassSpec spec, float density) {
-        return KyantLens.appSurface(spec,1,density,KyantLens.surfaceAlpha255()).blurRadius;
+    public static float blurRadius(float density) {
+        return KyantLens.appBlurRadiusPx(density);
     }
     private void start() {
         if (working || closed || desired==null || desiredContent==null || !retry.mayAttempt(epoch.revision())) return;
