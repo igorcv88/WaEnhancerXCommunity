@@ -60,7 +60,8 @@ public final class GlassPane extends FrameLayout {
     private final LiveBackdrop backdrop = new LiveBackdrop();
     private final int[] hostLocation = new int[2];
     private final int[] otherLocation = new int[2];
-    private final ViewTreeObserver.OnPreDrawListener preDraw = this::onPreDrawCapture;
+    private final ViewTreeObserver.OnPreDrawListener preDraw =
+            () -> preparedFrame() || onPreDrawCapture();
     private final CaptureScheduler scheduler = new CaptureScheduler();
     private final ViewTreeObserver.OnScrollChangedListener scrolled =
             () -> scheduler.activity(SystemClock.uptimeMillis());
@@ -103,6 +104,7 @@ public final class GlassPane extends FrameLayout {
     private boolean liveReadyNotified;
     /** Choreographer frame of the last completed capture; dedupes a same-frame second call. */
     private long capturedFrame = Long.MIN_VALUE;
+    private long ownerPreparedFrame = Long.MIN_VALUE;
     /** Optional debug-only markers, never consulted by the compositor's decisions. */
     private String probeWaitReason;
     private long probeCaptureId;
@@ -151,9 +153,30 @@ public final class GlassPane extends FrameLayout {
     }
 
     /** Whether a complete live recording for the current geometry is ready to present. */
+    private boolean coalesceAnimatedGeometry;
+    private static final long ANIMATED_CAPTURE_INTERVAL_MS = 32L;
+    private long lastCaptureAt = -1L;
+    private float capturedGeometryRadius;
+
+    /** An animated decoration can reuse its own recording across size and scroll updates. */
+    public void setCoalesceAnimatedGeometry(boolean enabled) {
+        coalesceAnimatedGeometry = enabled;
+    }
+
     public boolean hasLiveRecording() {
-        return !suspended && backdrop.hasRecording() && captureWidth == getWidth()
-                && captureHeight == getHeight();
+        return !suspended && backdrop.hasRecording() && (captureWidth == getWidth()
+                && captureHeight == getHeight() || coalesceAnimatedGeometry);
+    }
+
+    /** Reconcile this frame before an owner replaces an opaque native backing. */
+    public boolean prepareCurrentFrame() {
+        if (!preparedFrame()) onPreDrawCapture();
+        ownerPreparedFrame = frameToken();
+        return hasLiveRecording();
+    }
+
+    private boolean preparedFrame() {
+        return ownerPreparedFrame == frameToken();
     }
 
     /** Optional owner callback; never invoked from the middle of a native view traversal. */
@@ -210,7 +233,8 @@ public final class GlassPane extends FrameLayout {
             layout(left, top, left + w, top + h);
         }
         // A new size or radius released the recording; recapture before this frame draws.
-        if ((frameChanged || radiusChanged) && !suspended && observing) onPreDrawCapture();
+        if ((frameChanged || radiusChanged) && !coalesceAnimatedGeometry && !suspended && observing)
+            onPreDrawCapture();
         return true;
     }
 
@@ -290,7 +314,7 @@ public final class GlassPane extends FrameLayout {
     public void setCornerRadius(float px) {
         if (cornerRadiusPx == px) return;
         cornerRadiusPx = px;
-        revalidate("radius-changed");
+        if (!coalesceAnimatedGeometry) revalidate("radius-changed");
         invalidateOutline();
         invalidate();
     }
@@ -336,6 +360,7 @@ public final class GlassPane extends FrameLayout {
         suspended = value;
         if (value) {
             recovery.suspend();
+            if (isAttachedToWindow()) LiveBudget.forWindow(getRootView()).releasePane(this);
             observe(false);
             removeCallbacks(retryFrame);
             backdrop.release();
@@ -351,6 +376,7 @@ public final class GlassPane extends FrameLayout {
     private void revalidate(String reason) {
         SurfaceRecovery.State before = recovery.state();
         backdrop.release();
+        ownerPreparedFrame = Long.MIN_VALUE;
         liveReadyNotified = false;
         // The released pixels cannot be presented: the next permitted pre-draw recaptures
         // instead of waiting for the rest gap, which would otherwise draw a transparent frame.
@@ -430,8 +456,18 @@ public final class GlassPane extends FrameLayout {
                 opticsRevision = GlassOptics.revision(); captureMaterial = material;
                 revalidate("material-changed");
             }
-            if (captureWidth != getWidth() || captureHeight != getHeight()) {
-                captureWidth = getWidth(); captureHeight = getHeight(); revalidate("size-changed");
+            boolean geometryChanged = captureWidth != getWidth() || captureHeight != getHeight()
+                    || coalesceAnimatedGeometry && Float.compare(capturedGeometryRadius, radius()) != 0;
+            if (geometryChanged) {
+                long remaining = lastCaptureAt + ANIMATED_CAPTURE_INTERVAL_MS - now;
+                if (coalesceAnimatedGeometry && backdrop.hasRecording() && remaining > 0L) {
+                    scheduleFrame(remaining);
+                    return true;
+                }
+                captureWidth = getWidth();
+                captureHeight = getHeight();
+                capturedGeometryRadius = radius();
+                revalidate("geometry-changed");
             }
             if (!recovery.mayCapture(now)) { probeWait("recovery-backoff"); return true; }
             if (!backdrop.available()) {
@@ -478,6 +514,11 @@ public final class GlassPane extends FrameLayout {
                     && backdrop.hasRecording() && !recovery.retryDue(now)
                     && !scheduler.hasPendingCapture()) {
                 probeWait("unchanged-live-frame"); return true;
+            }
+            long remaining = lastCaptureAt + ANIMATED_CAPTURE_INTERVAL_MS - now;
+            if (coalesceAnimatedGeometry && backdrop.hasRecording() && remaining > 0L) {
+                scheduleFrame(remaining);
+                return true;
             }
             int decision;
             if (captureNow) {
@@ -534,6 +575,7 @@ public final class GlassPane extends FrameLayout {
                                 + " status=" + backdrop.status());
             }
             if (captured) {
+                lastCaptureAt = now;
                 capturedFrame = frame;
                 SurfaceRecovery.State before = recovery.state();
                 recovery.ready();
@@ -664,12 +706,25 @@ public final class GlassPane extends FrameLayout {
         return true;
     }
 
+    private boolean drawRecording(Canvas canvas) {
+        if (!coalesceAnimatedGeometry || captureWidth == getWidth() && captureHeight == getHeight())
+            return backdrop.draw(canvas, getWidth(), getHeight());
+        if (captureWidth <= 0 || captureHeight <= 0) return false;
+        int save = canvas.save();
+        try {
+            canvas.scale(getWidth() / (float) captureWidth, getHeight() / (float) captureHeight);
+            return backdrop.draw(canvas, captureWidth, captureHeight);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         GlassSpec material = spec.get();
         if (material == null) return;
         // Drawn inside another surface's recording too: what this pane records is behind it, so
         // nothing that records this pane can be inside its own recording.
-        boolean live = !suspended && LiveBackdrop.wantsLive(material) && backdrop.draw(canvas, getWidth(), getHeight());
+        boolean live = !suspended && LiveBackdrop.wantsLive(material) && drawRecording(canvas);
         if (!isCapturing() && GlassProbe.enabled() &&
                 (probeDrawAfterCapture || presentedLive == null || presentedLive != live)) {
             probeDrawAfterCapture = false;

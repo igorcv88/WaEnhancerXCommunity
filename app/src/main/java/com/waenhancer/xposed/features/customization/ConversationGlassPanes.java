@@ -1,7 +1,9 @@
 package com.waenhancer.xposed.features.customization;
 
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.content.res.ColorStateList;
@@ -21,6 +23,10 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.waenhancer.config.GlassSurfaceCatalog;
+import com.waenhancer.config.LiquidGlassSettings.Surface;
+import com.waenhancer.diagnostics.InspectorTrace;
+import com.waenhancer.theme.FmxHeaderPresentation;
 import com.waenhancer.theme.GlassMaterialDrawable;
 import com.waenhancer.theme.GlassPane;
 import com.waenhancer.theme.GlassSpec;
@@ -68,6 +74,10 @@ final class ConversationGlassPanes {
     /** Ceiling on the composer pill's corner radius: half the single-row height. */
     private static final float COMPOSE_MAX_RADIUS_DP = 24f;
 
+    static final String FMX_CONTAINER_ID = "fixed_business_context_card_container";
+    private static final String FMX_UPPER_ID = "fmx_v2_toolbar_content";
+    private static final String FMX_LOWER_ID = "fmx_v2_lower_block";
+
     interface Host {
         boolean toolbarsEnabled();
         boolean composerEnabled();
@@ -88,6 +98,7 @@ final class ConversationGlassPanes {
 
         WallpaperUnderlay band;
         GlassPane capsule, composer;
+        final FmxHeader fmx = new FmxHeader();
         WeakReference<View> root = new WeakReference<>(null);
         boolean suspended;
         boolean syncingFooter;
@@ -188,6 +199,42 @@ final class ConversationGlassPanes {
         boolean headerOn, footerOn;
     }
 
+    private static final class FmxHeader {
+        WeakReference<FrameLayout> host = new WeakReference<>(null);
+        GlassPane pane;
+        boolean expanded;
+        String presentingGlass;
+        long lastLiveFrame = -1L;
+        int actionReservation;
+        int actionReservationWidth;
+        WeakReference<AbsListView> paddedList = new WeakReference<>(null);
+        final FmxHeaderPresentation.ListReservation listReservation = new FmxHeaderPresentation.ListReservation();
+        WeakReference<View> paddedUpper = new WeakReference<>(null);
+        FmxHeaderPresentation.Padding nativePadding, appliedPadding;
+        final Rect upperVisible = new Rect(), lowerVisible = new Rect(), searchVisible = new Rect();
+        final Rect upperBounds = new Rect(), lowerBounds = new Rect(), compactBounds = new Rect();
+        final FmxHeaderLayout layout = new FmxHeaderLayout();
+        final Matrix projection = new Matrix();
+        final RectF transformedBounds = new RectF();
+        final Rect localClip = new Rect(), mappedClip = new Rect();
+        WeakReference<View> upper = new WeakReference<>(null), lower = new WeakReference<>(null);
+        WeakReference<View> toolbarForegroundOwner = new WeakReference<>(null);
+        Drawable toolbarForeground;
+        final WeakHashMap<TextView, ColorStateList> texts = new WeakHashMap<>();
+        final WeakHashMap<TextView, ColorStateList> appliedTexts = new WeakHashMap<>();
+        final WeakHashMap<TextView, ColorStateList> compounds = new WeakHashMap<>();
+        final WeakHashMap<TextView, ColorStateList> appliedCompounds = new WeakHashMap<>();
+        final WeakHashMap<ImageView, ColorStateList> icons = new WeakHashMap<>();
+        final WeakHashMap<ImageView, ColorStateList> appliedIcons = new WeakHashMap<>();
+        final WeakHashMap<View, Boolean> backings = new WeakHashMap<>();
+        ColorStateList primary, secondary;
+
+        boolean owns(View view) {
+            View card = host.get();
+            return card != null && (card == view || isAncestor(card, view));
+        }
+    }
+
     private final Host host;
     private final WeakHashMap<View, Screen> screens = new WeakHashMap<>();
     private final WeakHashMap<View, WeakReference<Window>> windows = new WeakHashMap<>();
@@ -214,6 +261,7 @@ final class ConversationGlassPanes {
     boolean owns(View view) {
         for (Screen screen : screens.values()) {
             if (screen.headerOn && view == screen.holder.get()) return true;
+            if (screen.headerOn && screen.fmx.owns(view)) return true;
             ViewGroup footer = screen.footer.get();
             if (screen.footerOn && footer != null && (view == footer || isAncestor(footer, view))) {
                 if (view == footer || ownedComposerNode(view, footer)) return true;
@@ -247,6 +295,7 @@ final class ConversationGlassPanes {
                 if (!screen.suspended && screen.band != null) screen.band.setWallpaper(screen.wallpaper.get());
             });
         }
+        if (screen != null && screen.headerOn && screen.fmx.owns(view)) return true;
         ViewGroup footer = screen == null ? null : screen.footer.get();
         if (screen == null || !screen.footerOn || footer == null
                 || (view != footer && !isAncestor(footer, view))) return false;
@@ -310,6 +359,7 @@ final class ConversationGlassPanes {
             screen.topKey = null;
             screen.sampledGeneration = -1L;
         }
+        if (suspended) finishFmx(screen, "suspended");
         if (screen.capsule != null) screen.capsule.setSuspended(suspended);
         if (screen.composer != null) screen.composer.setSuspended(suspended);
     }
@@ -456,17 +506,23 @@ final class ConversationGlassPanes {
                 restoreStickyDate(screen);
                 screen.stickyDate = new WeakReference<>(date);
             }
-            onFrame(root);
+            positionStickyDate(screen, root);
             if (!screen.headerOn && !screen.footerOn) screens.remove(root);
         } catch (Throwable error) {
             host.report("conv-sync-error", "conversation panes skipped: " + error);
         }
     }
 
-    /** Uses the session's existing pre-draw; no date listener, list padding or glass style change. */
+    /** Samples native animation properties before the window's frame is drawn. */
     void onFrame(View root) {
         Screen screen = screens.get(root);
         if (screen == null || screen.suspended || !screen.headerOn) return;
+        syncFmx(screen);
+        positionStickyDate(screen, root);
+    }
+
+    private static void positionStickyDate(Screen screen, View root) {
+        if (screen.suspended || !screen.headerOn) return;
         View date = screen.stickyDate.get(), holder = screen.holder.get();
         if (date == null || holder == null || !date.isAttachedToWindow()) return;
         float current = date.getTranslationY();
@@ -492,6 +548,21 @@ final class ConversationGlassPanes {
             screen.holder = new WeakReference<>(holder);
         }
         screen.headerOn = true;
+        View root = screen.root.get();
+        View card = root == null ? null : findById(root, FMX_CONTAINER_ID);
+        FrameLayout fmxHost = card instanceof FrameLayout && !isAncestor(holder, card)
+                && !isAncestor(card, holder) && backdropOutside(card, screen.list.get())
+                && findById(card, FMX_UPPER_ID) != null && findById(card, FMX_LOWER_ID) != null
+                ? (FrameLayout) card : null;
+        if (screen.fmx.host.get() != fmxHost) {
+            finishFmx(screen, "rebind");
+            restoreFmxSpacing(screen.fmx);
+            removePane(screen.fmx.pane);
+            screen.fmx.pane = null;
+            screen.fmx.host = new WeakReference<>(fmxHost);
+            screen.fmx.paddedList.clear();
+            screen.fmx.listReservation.reset();
+        }
         enableConversationFullscreen(screen, holder);
         if (screen.holderListener == null) {
             screen.holderListener = (v, l, t, r, b, ol, ot, or, ob) -> {
@@ -500,6 +571,7 @@ final class ConversationGlassPanes {
             holder.addOnLayoutChangeListener(screen.holderListener);
         }
         syncHeader(screen);
+        if (!screen.suspended && fmxHost != null) syncFmxSpacing(screen.fmx, holder, fmxHost);
     }
 
     /** Hide only the status bar in a glass-header conversation. WhatsApp's navigation bar,
@@ -652,7 +724,7 @@ final class ConversationGlassPanes {
         clearBackground(screen, holder);
         if (searchBar != null) {
             clearBackground(screen, searchBar);
-        } else {
+        } else if (!screen.fmx.expanded) {
             clearBackground(screen, toolbar);
             if (toolbar.getForeground() != null) {
                 if (!screen.clearedForegrounds.containsKey(toolbar)) {
@@ -689,6 +761,8 @@ final class ConversationGlassPanes {
         if (screen.capsule == null || screen.capsule.getParent() != holder) {
             screen.capsule = newPane(screen, holder, source, wallpaperOf(screen));
             screen.capsule.setTopWashStrength(0.12f);
+            screen.capsule.setSuspended(screen.suspended || screen.fmx.expanded);
+            if (screen.fmx.expanded) screen.capsule.setVisibility(View.INVISIBLE);
             screen.capsule.setSourceResolver(() -> {
                 View root = screen.root.get();
                 ViewGroup footer = root == null ? null : find(root, "footer");
@@ -702,6 +776,352 @@ final class ConversationGlassPanes {
         place(screen.capsule, l, t, r, b, (b - t) / 2f);
         if (toolbar != null) syncHeaderActions(screen, toolbar);
         traceTopContinuity(screen, holder, content);
+    }
+
+    private void syncFmx(Screen screen) {
+        FmxHeader fmx = screen.fmx;
+        FrameLayout card = fmx.host.get();
+        if (card == null || !screen.headerOn || screen.suspended) return;
+        ViewGroup holder = screen.holder.get();
+        View search = holder == null ? null : findById(holder, "search_view_toolbar");
+        View upper = findById(card, FMX_UPPER_ID);
+        View lower = findById(card, FMX_LOWER_ID);
+        ViewGroup toolbar = holder == null ? null : toolbarOf(holder);
+        View divider = findById(card, "fmx_v2_card_bottom_divider");
+        boolean searching = visibleAlpha(search, fmx.searchVisible) > 0f;
+        float upperAlpha = fmxBlockAlpha(upper, card, fmx, fmx.upperVisible, fmx.upperBounds);
+        float lowerAlpha = fmxBlockAlpha(lower, card, fmx, fmx.lowerVisible, fmx.lowerBounds);
+        if (searching) {
+            finishFmx(screen, "search");
+            return;
+        }
+        if (!FmxHeaderPresentation.isExpanded(false, upperAlpha, lowerAlpha,
+                fmx.upperVisible.top, fmx.upperVisible.bottom, fmx.lowerVisible.top,
+                fmx.lowerVisible.bottom, Math.min(fmx.upperVisible.right, fmx.lowerVisible.right)
+                        - Math.max(fmx.upperVisible.left, fmx.lowerVisible.left))) {
+            showCompactHeader(screen, "native-hidden");
+            boolean residual = upperAlpha > 0f || lowerAlpha > 0f
+                    || visibleAlpha(divider, fmx.searchVisible) > 0f;
+            if (residual && retainFmxBacking(fmx, screen.capsule != null
+                    && screen.capsule.prepareCurrentFrame())) {
+                clearFmxBackings(screen, card, upper, lower, divider, toolbar);
+            } else {
+                restoreFmxDecoration(screen);
+                fmx.lastLiveFrame = -1L;
+                if (toolbar != null && screen.capsule != null && screen.capsule.hasLiveRecording()) {
+                    // The last native animation callback can also reassign the compact fill.
+                    if (toolbar.getBackground() instanceof ColorDrawable) clearBackground(screen, toolbar);
+                    if (toolbar.getForeground() instanceof ColorDrawable) {
+                        screen.clearedForegrounds.put(toolbar, toolbar.getForeground());
+                        toolbar.setForeground(null);
+                    }
+                }
+            }
+            return;
+        }
+        View list = screen.list.get();
+        View wallpaper = screen.wallpaper.get();
+        if (!backdropOutside(card, list) || !backdropOutside(card, wallpaper)) {
+            finishFmx(screen, "unsafe-backdrop");
+            return;
+        }
+
+        if (upper != fmx.upper.get() || lower != fmx.lower.get()) {
+            restoreFmxDecoration(screen);
+            fmx.upper = new WeakReference<>(upper);
+            fmx.lower = new WeakReference<>(lower);
+        }
+        if (!fmx.expanded) {
+            fmx.expanded = true;
+            if (screen.capsule != null) {
+                retainFmxBacking(fmx, screen.capsule.hasLiveRecording());
+                screen.capsule.setVisibility(View.INVISIBLE);
+                screen.capsule.setSuspended(true);
+            }
+            InspectorTrace.glassEvent("FMX_HEADER_EXPANDED",
+                    "size=" + card.getWidth() + "x" + card.getHeight());
+        }
+        if (fmx.pane == null || fmx.pane.getParent() != card) {
+            removePane(fmx.pane);
+            fmx.pane = newPane(screen, card, list, wallpaperOf(screen));
+            fmx.pane.setDecorationOnly(true);
+            fmx.pane.setCoalesceAnimatedGeometry(true);
+            card.addView(fmx.pane, 0, new FrameLayout.LayoutParams(0, 0));
+        }
+        fmx.pane.setSource(list);
+        fmx.pane.setUnderlay(wallpaperOf(screen));
+        fmx.pane.setVisibility(View.VISIBLE);
+        fmx.pane.setSuspended(false);
+        // The lower row's fade controls its reveal, never the whole surface's opacity.
+        fmx.pane.setAlpha(relativeAlpha(upper, card));
+        fmx.upperBounds.union(fmx.lowerBounds);
+        Rect bounds = fmx.upperBounds;
+        GlassSpec material = host.material(screen.root.get());
+        float density = card.getResources().getDisplayMetrics().density;
+        int inset = FmxHeaderPresentation.sideInset(bounds.width(), Math.round(PILL_INSET_DP * density));
+        float radius = GlassSurfaceCatalog.radiusDp(Surface.CONVERSATION_HEADER) * density;
+        int top = bounds.top, bottom = bounds.bottom;
+        GlassPane compact = screen.capsule;
+        if (compact != null && compact.getHeight() > 0) {
+            fmx.transformedBounds.set(0, 0, compact.getWidth(), compact.getHeight());
+            mapFmxRect(compact, card, fmx, fmx.compactBounds);
+            float reveal = FmxHeaderPresentation.reveal(fmx.lowerBounds.height(), lower.getHeight(),
+                    relativeAlpha(lower, card));
+            top = FmxHeaderPresentation.interpolate(fmx.compactBounds.top, top, reveal);
+            // The native clip already moves the endpoint. Interpolate from compact only
+            // while the upper/lower union would otherwise jump by more than the revealed strip.
+            bottom = Math.max(fmx.compactBounds.bottom, Math.min(bottom,
+                    fmx.compactBounds.bottom + Math.round(lower.getHeight() * reveal)
+                            + Math.round(Math.max(0, fmx.lowerBounds.top - fmx.compactBounds.bottom) * reveal)));
+            radius = fmx.compactBounds.height() / 2f + (radius - fmx.compactBounds.height() / 2f) * reveal;
+        }
+        boolean placed = fmx.pane.placeNow(bounds.left + inset, top, bounds.right - inset, bottom, radius);
+        boolean live = placed && material != null && fmx.pane.prepareCurrentFrame();
+        boolean ownsBacking = placed && material != null && retainFmxBacking(fmx, live);
+        if (ownsBacking) {
+            clearFmxBackings(screen, card, upper, lower, divider, toolbar);
+            applyFmxContrast(fmx, upper, lower, material.contentColor);
+        } else {
+            restoreFmxDecoration(screen);
+        }
+        reportFmxPresentation(fmx, live ? "live" : ownsBacking ? "handoff" : "native");
+    }
+
+    private static boolean retainFmxBacking(FmxHeader fmx, boolean live) {
+        long now = SystemClock.uptimeMillis();
+        if (live) fmx.lastLiveFrame = now;
+        return FmxHeaderPresentation.holdBacking(live, fmx.lastLiveFrame, now);
+    }
+
+    private static void clearFmxBackings(Screen screen, View card, View upper, View lower, View divider,
+                                          ViewGroup toolbar) {
+        FmxHeader fmx = screen.fmx;
+        clearFmxBacking(screen, card);
+        clearFmxBranch(screen, upper, card);
+        clearFmxBranch(screen, lower, card);
+        clearFmxBacking(screen, divider);
+        clearFmxBacking(screen, toolbar);
+        if (toolbar != null && toolbar.getForeground() instanceof ColorDrawable) {
+            restoreFmxToolbarForeground(fmx);
+            fmx.toolbarForegroundOwner = new WeakReference<>(toolbar);
+            fmx.toolbarForeground = toolbar.getForeground();
+            toolbar.setForeground(null);
+        }
+    }
+
+    private static void syncFmxSpacing(FmxHeader fmx, ViewGroup holder, View card) {
+        View upper = findById(card, FMX_UPPER_ID);
+        if (upper != fmx.paddedUpper.get()) restoreFmxSpacing(fmx);
+        ViewGroup toolbar = toolbarOf(holder);
+        View back = toolbar == null ? null : findById(toolbar, "whatsapp_toolbar_home");
+        if (upper == null || back == null || back.getWidth() <= 0 || card.getWidth() <= 0) return;
+
+        int actionsWidth = 0;
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            View child = toolbar.getChildAt(i);
+            if (child.getClass().getName().endsWith("ActionMenuView")) actionsWidth = child.getWidth();
+        }
+        FmxHeaderPresentation.Padding current = readFmxPadding(upper);
+        if (!current.equals(fmx.appliedPadding)) {
+            fmx.nativePadding = current;
+            fmx.paddedUpper = new WeakReference<>(upper);
+        }
+        float density = upper.getResources().getDisplayMetrics().density;
+        int gap = Math.round(8f * density); // Includes the photo's overscan beyond its container.
+        int endInset = Math.round(6f * density);
+        if (actionsWidth > 0 && (fmx.actionReservation == 0 || fmx.actionReservationWidth != card.getWidth())) {
+            fmx.actionReservation = actionsWidth + endInset;
+            fmx.actionReservationWidth = card.getWidth();
+        }
+        FmxHeaderPresentation.Padding next = fmx.nativePadding.reserve(back.getWidth(),
+                fmx.actionReservation, gap, card.getWidth());
+        View lower = findById(card, FMX_LOWER_ID);
+        int bottomGap = lower == null ? 0 : lower.getPaddingBottom();
+        int top = FmxHeaderPresentation.topPadding(next.top(), bottomGap, Math.round(16f * density));
+        next = new FmxHeaderPresentation.Padding(next.start(), top, next.end(), next.bottom());
+        if (!current.equals(next)) upper.setPaddingRelative(next.start(), next.top(), next.end(), next.bottom());
+        fmx.appliedPadding = next;
+        fmx.layout.apply(card, upper, toolbar, back, next.start(), endInset, density);
+    }
+
+    private static FmxHeaderPresentation.Padding readFmxPadding(View upper) {
+        return new FmxHeaderPresentation.Padding(upper.getPaddingStart(), upper.getPaddingTop(),
+                upper.getPaddingEnd(), upper.getPaddingBottom());
+    }
+
+    private static void restoreFmxSpacing(FmxHeader fmx) {
+        fmx.layout.restore();
+        View upper = fmx.paddedUpper.get();
+        FmxHeaderPresentation.Padding original = fmx.nativePadding;
+        if (upper != null && original != null && readFmxPadding(upper).equals(fmx.appliedPadding))
+            upper.setPaddingRelative(original.start(), original.top(), original.end(), original.bottom());
+        fmx.paddedUpper.clear();
+        fmx.nativePadding = null;
+        fmx.appliedPadding = null;
+        fmx.actionReservation = 0;
+        fmx.actionReservationWidth = 0;
+    }
+
+    private static void reportFmxPresentation(FmxHeader fmx, String state) {
+        if (state.equals(fmx.presentingGlass)) return;
+        fmx.presentingGlass = state;
+        InspectorTrace.glassEvent("FMX_HEADER_GLASS", "state=" + state);
+    }
+
+    private static float fmxBlockAlpha(View block, View card, FmxHeader fmx, Rect visible, Rect bounds) {
+        float alpha = visibleAlpha(block, visible);
+        if (alpha <= 0f) return 0f;
+
+        fmx.transformedBounds.set(0, 0, block.getWidth(), block.getHeight());
+        mapFmxRect(block, card, fmx, bounds);
+        // Both host morph helpers animate clipBounds. Clips between the block and the
+        // fixed host also constrain the pane, which is mounted outside those wrappers.
+        for (View view = block; view != null && view != card; view = parentView(view)) {
+            if (!view.getClipBounds(fmx.localClip)) continue;
+            if (fmx.localClip.isEmpty()) return 0f;
+            fmx.transformedBounds.set(fmx.localClip);
+            mapFmxRect(view, card, fmx, fmx.mappedClip);
+            if (!bounds.intersect(fmx.mappedClip)) return 0f;
+        }
+        fmx.transformedBounds.set(bounds);
+        mapFmxRect(card, card.getRootView(), fmx, fmx.mappedClip);
+        return visible.intersect(fmx.mappedClip) ? alpha : 0f;
+    }
+
+    private static void mapFmxRect(View source, View target, FmxHeader fmx, Rect out) {
+        fmx.projection.reset();
+        source.transformMatrixToGlobal(fmx.projection);
+        target.transformMatrixToLocal(fmx.projection);
+        fmx.projection.mapRect(fmx.transformedBounds);
+        fmx.transformedBounds.roundOut(out);
+    }
+
+    private static boolean backdropOutside(View card, View source) {
+        return source == null || (source != card && !isAncestor(source, card) && !isAncestor(card, source));
+    }
+
+    private static float visibleAlpha(View view, Rect visible) {
+        visible.setEmpty();
+        if (view == null || !view.isAttachedToWindow() || !view.isShown()
+                || view.getWindowVisibility() != View.VISIBLE || !view.getGlobalVisibleRect(visible)) return 0f;
+        return relativeAlpha(view, null);
+    }
+
+    private static float relativeAlpha(View view, View stop) {
+        float alpha = 1f;
+        for (View node = view; node != null && node != stop; node = parentView(node))
+            alpha *= node.getAlpha();
+        return alpha;
+    }
+
+    private static void clearFmxBranch(Screen screen, View branch, View card) {
+        for (View view = branch; view != null && view != card; view = parentView(view))
+            clearFmxBacking(screen, view);
+    }
+
+    private static void clearFmxBacking(Screen screen, View view) {
+        if (view == null || !(view.getBackground() instanceof ColorDrawable)
+                || screen.clearDrawables.get(view) == view.getBackground()) return;
+        // An existing compact-header backing keeps its owner when WhatsApp replaces the fill.
+        if (!screen.clearedBackgrounds.containsKey(view)) screen.fmx.backings.put(view, Boolean.TRUE);
+        clearBackground(screen, view);
+    }
+
+    private static void applyFmxContrast(FmxHeader fmx, View upper, View lower, int color) {
+        if (fmx.primary == null || fmx.primary.getDefaultColor() != color) {
+            fmx.primary = ColorStateList.valueOf(color);
+            fmx.secondary = ColorStateList.valueOf((Math.round(Color.alpha(color) * 0.86f) << 24)
+                    | (color & 0xFFFFFF));
+        }
+        View name = findById(upper, "fmx_v2_name");
+        if (name instanceof TextView) tintFmxText(fmx, (TextView) name, fmx.primary);
+        tintFmxDetails(fmx, findById(upper, "fmx_v2_subtitle_row"));
+        tintFmxDetails(fmx, findById(lower, "fmx_v2_info_container"));
+    }
+
+    private static void tintFmxDetails(FmxHeader fmx, View view) {
+        if (view == null || resourceName(view).contains("badge")) return;
+        if (view instanceof TextView && view.getBackground() == null) {
+            tintFmxText(fmx, (TextView) view, fmx.secondary);
+        } else if (view instanceof ImageView && view.getBackground() == null) {
+            ImageView icon = (ImageView) view;
+            ColorStateList current = icon.getImageTintList();
+            if (current == null) return;
+            if (current != fmx.appliedIcons.get(icon)) fmx.icons.put(icon, current);
+            if (current != fmx.secondary) icon.setImageTintList(fmx.secondary);
+            fmx.appliedIcons.put(icon, icon.getImageTintList());
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) tintFmxDetails(fmx, group.getChildAt(i));
+        }
+    }
+
+    private static void tintFmxText(FmxHeader fmx, TextView view, ColorStateList tint) {
+        ColorStateList text = view.getTextColors();
+        if (text != fmx.appliedTexts.get(view)) fmx.texts.put(view, text);
+        if (text != tint) view.setTextColor(tint);
+        fmx.appliedTexts.put(view, view.getTextColors());
+        ColorStateList compound = view.getCompoundDrawableTintList();
+        if (compound != null) {
+            if (compound != fmx.appliedCompounds.get(view)) fmx.compounds.put(view, compound);
+            if (compound != tint) view.setCompoundDrawableTintList(tint);
+            fmx.appliedCompounds.put(view, view.getCompoundDrawableTintList());
+        }
+    }
+
+    private static void restoreFmxToolbarForeground(FmxHeader fmx) {
+        View toolbar = fmx.toolbarForegroundOwner.get();
+        if (toolbar != null && toolbar.getForeground() == null) toolbar.setForeground(fmx.toolbarForeground);
+        fmx.toolbarForegroundOwner.clear();
+        fmx.toolbarForeground = null;
+    }
+
+    private static void restoreFmxDecoration(Screen screen) {
+        FmxHeader fmx = screen.fmx;
+        if (fmx.toolbarForeground == null && fmx.backings.isEmpty() && fmx.texts.isEmpty()
+                && fmx.icons.isEmpty() && fmx.compounds.isEmpty()) return;
+        restoreFmxToolbarForeground(fmx);
+        for (View view : new ArrayList<>(fmx.backings.keySet())) {
+            Drawable original = screen.clearedBackgrounds.remove(view);
+            Drawable applied = screen.clearDrawables.remove(view);
+            if (applied != null && view.getBackground() == applied) setBackgroundPreservingPadding(view, original);
+        }
+        fmx.backings.clear();
+        restoreTexts(fmx.texts, fmx.appliedTexts);
+        restoreIcons(fmx.icons, fmx.appliedIcons);
+        for (TextView view : fmx.compounds.keySet()) {
+            if (view != null && view.getCompoundDrawableTintList() == fmx.appliedCompounds.get(view))
+                view.setCompoundDrawableTintList(fmx.compounds.get(view));
+        }
+        fmx.compounds.clear();
+        fmx.appliedCompounds.clear();
+    }
+
+    private static void finishFmx(Screen screen, String reason) {
+        showCompactHeader(screen, reason);
+        restoreFmxDecoration(screen);
+        screen.fmx.lastLiveFrame = -1L;
+    }
+
+    private static void showCompactHeader(Screen screen, String reason) {
+        FmxHeader fmx = screen.fmx;
+        if (!fmx.expanded) return;
+        fmx.expanded = false;
+        fmx.presentingGlass = null;
+        fmx.upper.clear();
+        fmx.lower.clear();
+        if (fmx.pane != null) {
+            fmx.pane.setVisibility(View.INVISIBLE);
+            fmx.pane.setSuspended(true);
+        }
+        if (screen.capsule != null) {
+            screen.capsule.setVisibility(View.VISIBLE);
+            if (screen.headerOn && !screen.suspended) {
+                screen.capsule.setSuspended(false);
+                screen.capsule.prepareCurrentFrame();
+            }
+        }
+        InspectorTrace.glassEvent("FMX_HEADER_COLLAPSED", "reason=" + reason);
     }
 
     /**
@@ -899,8 +1319,8 @@ final class ConversationGlassPanes {
         }
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) listHost.getLayoutParams();
         if (screen.listHostTopMargin == null) screen.listHostTopMargin = lp.topMargin;
-        int nativeTop = screenTop(listHost) - (lp.topMargin - screen.listHostTopMargin);
-        int overlap = Math.max(0, nativeTop - screenTop(root));
+        int listTop = screen.fmx.host.get() == null ? screenTop(listHost) - screenTop(root) : layoutTop(listHost, root);
+        int overlap = Math.max(0, listTop - (lp.topMargin - screen.listHostTopMargin));
         // Only consume the known system-safe strip, never an arbitrary application offset.
         overlap = Math.min(overlap, screen.fullscreenTopInset);
         int target = screen.listHostTopMargin - overlap;
@@ -926,9 +1346,14 @@ final class ConversationGlassPanes {
     }
 
     private void disableHeader(Screen screen) {
+        screen.headerOn = false;
+        finishFmx(screen, "disabled");
+        restoreFmxSpacing(screen.fmx);
+        removePane(screen.fmx.pane);
+        screen.fmx.pane = null;
+        screen.fmx.host.clear();
         restoreStickyDate(screen);
         restoreHeaderActions(screen);
-        screen.headerOn = false;
         ViewGroup holder = screen.holder.get();
         removePane(screen.band);
         removePane(screen.capsule);
@@ -1006,7 +1431,7 @@ final class ConversationGlassPanes {
             return;
         }
         AbsListView list = screen.list.get();
-        boolean atEnd = list != null && restsAtEnd(list);
+        boolean atEnd = screen.fmx.host.get() == null && list != null && restsAtEnd(list);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) listHost.getLayoutParams();
         screen.listHostBottomMargin = lp.bottomMargin;
         screen.floatedFooterHeight = h;
@@ -1014,7 +1439,7 @@ final class ConversationGlassPanes {
         lp.bottomMargin = -h;
         listHost.setLayoutParams(lp);
         footer.setTranslationY(-COMPOSE_LIFT_DP * footer.getResources().getDisplayMetrics().density);
-        if (atEnd) keepAtEnd(list);
+        if (atEnd) keepAtEnd(screen, list);
         host.report("conv-footer-float", "conversation footer floated (h=" + h + ")");
     }
 
@@ -2331,8 +2756,8 @@ final class ConversationGlassPanes {
         int gap = Math.round(CHROME_GAP_DP * list.getResources().getDisplayMetrics().density);
         ViewGroup holder = screen.holder.get();
         ViewGroup footerView = screen.footer.get();
-        int top = header && holder != null
-                ? Math.max(0, screenTop(holder) + holder.getHeight() - screenTop(list)) + gap
+        boolean fmx = screen.fmx.host.get() != null;
+        int top = header && holder != null ? headerListPadding(screen, holder, list, gap, fmx)
                 : screen.listPadding[1];
         int bottom = footer && footerView != null
                 ? (screen.floatedFooterHeight == null ? footerView.getHeight() : screen.floatedFooterHeight)
@@ -2340,15 +2765,40 @@ final class ConversationGlassPanes {
                 : screen.listPadding[3];
         if (list.getClipToPadding()) list.setClipToPadding(false);
         if (list.getPaddingTop() != top || list.getPaddingBottom() != bottom) {
-            boolean atEnd = restsAtEnd(list);
+            // The native FMX morph owns the viewport and edge detection.
+            boolean pin = !fmx && restsAtEnd(list);
             list.setPadding(list.getPaddingLeft(), top, list.getPaddingRight(), bottom);
-            if (atEnd) keepAtEnd(list);
+            if (pin) keepAtEnd(screen, list);
         }
         // The sticky date chip may be pinned at the list's edge-to-edge origin instead
         // of below the floating contact header. Record its actual owner before moving it.
         if (header && holder != null && GlassProbe.enabled())
             screen.dateProbe.snapshot(screen.root.get(), holder, screen.listHost.get(),
                     list, screen.fullscreenTopInset);
+    }
+
+    private static int headerListPadding(Screen screen, ViewGroup holder, AbsListView list, int gap, boolean fmx) {
+        View search = fmx ? findById(holder, "search_view_toolbar") : null;
+        if (!fmx || search != null && search.isShown())
+            return Math.max(0, screenTop(holder) + holder.getHeight() - screenTop(list)) + gap;
+
+        FmxHeader state = screen.fmx;
+        if (state.paddedList.get() != list) {
+            state.paddedList = new WeakReference<>(list);
+            state.listReservation.reset();
+        }
+        View root = screen.root.get();
+        int measured = Math.max(0, layoutTop(holder, root) + holder.getHeight() - layoutTop(list, root)) + gap;
+        boolean laidOut = list.getWidth() > 0 && !list.isLayoutRequested() && !holder.isLayoutRequested();
+        return state.listReservation.resolve(list.getWidth(), holder.getHeight(), screen.fullscreenTopInset,
+                laidOut, measured, list.getPaddingTop());
+    }
+
+    private static int layoutTop(View view, View stop) {
+        int top = 0;
+        for (View node = view; node != null && node != stop; node = parentView(node))
+            top += node.getTop();
+        return top;
     }
 
     /** Puts the recorded padding back on the list it was recorded from and forgets the baseline. */
@@ -2372,14 +2822,14 @@ final class ConversationGlassPanes {
     }
 
     /** One pre-draw after a padding change: pin the end again if nothing else moved the list. */
-    private static void keepAtEnd(AbsListView list) {
+    private static void keepAtEnd(Screen screen, AbsListView list) {
         int first = list.getFirstVisiblePosition(), count = list.getCount();
         ViewTreeObserver observer = list.getViewTreeObserver();
         observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 ViewTreeObserver live = observer.isAlive() ? observer : list.getViewTreeObserver();
                 live.removeOnPreDrawListener(this);
-                if (!list.isAttachedToWindow() || list.getCount() != count
+                if (screen.fmx.host.get() != null || !list.isAttachedToWindow() || list.getCount() != count
                         || list.getFirstVisiblePosition() != first || !list.canScrollVertically(1)) return true;
                 list.setSelection(list.getCount() - 1);
                 return false; // the frame with the last row under the pill is never shown
@@ -2592,7 +3042,7 @@ final class ConversationGlassPanes {
     /** Resolved once per name: this runs on every global layout of every window. */
     private static final java.util.Map<String, Integer> IDS = new java.util.HashMap<>();
 
-    private static View findById(View root, String name) {
+    static View findById(View root, String name) {
         int id = idOf(root, name);
         return id == 0 ? null : root.findViewById(id);
     }
