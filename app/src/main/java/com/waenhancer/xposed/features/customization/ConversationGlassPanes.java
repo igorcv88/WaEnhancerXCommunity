@@ -926,9 +926,11 @@ final class ConversationGlassPanes {
         fmx.actionReservation = Math.max(fmx.actionReservation, actionsWidth);
         FmxHeaderPresentation.Padding next = fmx.nativePadding.reserve(back.getWidth(),
                 fmx.actionReservation, gap, card.getWidth());
+        int top = Math.max(next.top(), Math.round(10f * density));
+        next = new FmxHeaderPresentation.Padding(next.start(), top, next.end(), next.bottom());
         if (!current.equals(next)) upper.setPaddingRelative(next.start(), next.top(), next.end(), next.bottom());
         fmx.appliedPadding = next;
-        fmx.layout.apply(card, upper, toolbar, back, next.start(), density);
+        fmx.layout.apply(card, upper, back, next.start(), density);
     }
 
     private static FmxHeaderPresentation.Padding readFmxPadding(View upper) {

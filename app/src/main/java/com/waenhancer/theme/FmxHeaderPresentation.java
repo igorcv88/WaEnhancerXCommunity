@@ -22,12 +22,8 @@ public final class FmxHeaderPresentation {
         return Math.round(compact + (expanded - compact) * reveal);
     }
 
-    public static int avatarDiameter(int compactDiameter, float compactTextSize,
-                                     float expandedTextSize, int nativeExpandedDiameter) {
-        if (compactDiameter <= 0 || compactTextSize <= 0f || expandedTextSize <= 0f)
-            return nativeExpandedDiameter;
-        return Math.min(nativeExpandedDiameter, Math.max(1,
-                Math.round(compactDiameter * expandedTextSize / compactTextSize)));
+    public static float titleSize(float nativeSize) {
+        return nativeSize * 0.92f;
     }
 
     public static int alignedStart(int padding, int rowStart, int photoStart, int width, int endPadding) {

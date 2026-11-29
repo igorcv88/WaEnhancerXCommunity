@@ -40,6 +40,10 @@ Preview `1f2446bd` showed discrete changes in the visible header height during a
 
 The expanded avatar uses the measured compact avatar-to-title ratio, up to the native expanded size. The native info label and the first visible action chip align at the avatar's leading edge. Back gets extra space inside its existing hit box. Layout changes are scoped to the native FMX host and restored on detach or disable. Validate the slow drag in both directions, an interrupted drag, horizontal chip scrolling, and a longer title on the signed preview. Physical frame pacing and placement remain open.
 
+### Follow-up from the expanded-header screenshot
+
+Preview `43ce49d6` preserved the accepted FMX transition and spacing on the reported device. The expanded photo was still oversized and visibly clipped. Both verified APKs draw WDSProfilePhoto from its internal size preset. The native `getProfilePhotoSize` and `setProfilePhotoSize` methods use version-specific enum types, while the `SMALL` preset is 40 dp and the former layout's `LARGE` preset is 64 dp in both. The module now uses that semantic setter and keeps the host's native wrap-content measurement for the avatar and its wrapper. An unsupported preset API leaves the original size available. The expanded title is 92% of its original size and the upper row uses at least 10 dp top padding, up from 8 dp. The original size preset and type size are restored when the binding ends. Validate the full circular image, title size and accepted transitions on the next preview.
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.

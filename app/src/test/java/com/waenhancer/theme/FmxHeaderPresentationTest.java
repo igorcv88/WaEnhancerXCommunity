@@ -73,10 +73,9 @@ public class FmxHeaderPresentationTest {
     }
 
     @Test
-    public void avatarKeepsTheCompactTextRatio() {
-        assertEquals(120, FmxHeaderPresentation.avatarDiameter(120, 48f, 48f, 204));
-        assertEquals(126, FmxHeaderPresentation.avatarDiameter(120, 48f, 50.4f, 204));
-        assertEquals(204, FmxHeaderPresentation.avatarDiameter(0, 48f, 48f, 204));
+    public void titleReductionPreservesNativeFontScaling() {
+        assertEquals(16.56f, FmxHeaderPresentation.titleSize(18f), 0.001f);
+        assertEquals(24.84f, FmxHeaderPresentation.titleSize(27f), 0.001f);
     }
 
     @Test

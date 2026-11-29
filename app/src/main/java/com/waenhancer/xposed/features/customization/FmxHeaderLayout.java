@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.customization;
 
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -8,35 +9,28 @@ import com.waenhancer.theme.FmxHeaderPresentation;
 import com.waenhancer.theme.FmxHeaderPresentation.Padding;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 
 import static com.waenhancer.xposed.features.customization.ConversationGlassPanes.findById;
 
 /** Owns stable layout changes to the native FMX content for one bound header. */
 final class FmxHeaderLayout {
-    private final SizeOwner photoSize = new SizeOwner(), wrapperSize = new SizeOwner();
+    private final PhotoSizeOwner photoSize = new PhotoSizeOwner();
+    private final TitleSizeOwner titleSize = new TitleSizeOwner();
     private final PaddingOwner infoPadding = new PaddingOwner(), buttonsPadding = new PaddingOwner();
     private final PaddingOwner backPadding = new PaddingOwner();
 
-    void apply(View card, View upper, View toolbar, View back, int upperStart, float density) {
+    void apply(View card, View upper, View back, int upperStart, float density) {
         Padding nativeBack = backPadding.bind(back);
         // ImageView centers its icon within the content box. Preserve the button's hit area.
         backPadding.apply(nativeBack.start() + Math.round(10f * density));
 
-        View compactPhoto = findById(toolbar, "conversation_contact_photo");
-        View compactName = findById(toolbar, "conversation_contact_name");
         View photo = findById(upper, "fmx_v2_photo");
         View wrapper = findById(upper, "fmx_v2_photo_container");
-        View expandedName = findById(upper, "fmx_v2_name");
-        if (photo == null || wrapper == null || compactPhoto == null || !(compactName instanceof TextView)
-                || !(expandedName instanceof TextView) || photo.getWidth() <= 0 || compactPhoto.getWidth() <= 0) return;
-
-        int nativeDiameter = photoSize.bind(photo);
-        int nativeWrapperDiameter = wrapperSize.bind(wrapper);
-        int diameter = FmxHeaderPresentation.avatarDiameter(
-                Math.min(compactPhoto.getWidth(), compactPhoto.getHeight()),
-                ((TextView) compactName).getTextSize(), ((TextView) expandedName).getTextSize(), nativeDiameter);
-        photoSize.apply(diameter);
-        wrapperSize.apply(Math.max(1, diameter - Math.max(0, nativeDiameter - nativeWrapperDiameter)));
+        View name = findById(upper, "fmx_v2_name");
+        if (name instanceof TextView title) titleSize.apply(title);
+        if (photo == null || wrapper == null) return;
+        photoSize.apply(photo);
 
         boolean rtl = upper.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         int photoStart = leading(upper, card, rtl) + upperStart + Math.min(0, leading(photo, wrapper, rtl));
@@ -87,7 +81,7 @@ final class FmxHeaderLayout {
     void restore() {
         backPadding.restore();
         photoSize.restore();
-        wrapperSize.restore();
+        titleSize.restore();
         infoPadding.restore();
         buttonsPadding.restore();
     }
@@ -130,46 +124,91 @@ final class FmxHeaderLayout {
         }
     }
 
-    private static final class SizeOwner {
+    /**
+     * WDS measures the view and the photo renderer from the same profile-size setting.
+     * The enum type name varies by host. Resolve it from the public getter.
+     */
+    private static final class PhotoSizeOwner {
         private WeakReference<View> owner = new WeakReference<>(null);
-        private int nativeWidth, nativeHeight, nativeDiameter, applied = -1;
+        private Method getSize, setSize;
+        private Object small, original;
+        private boolean unavailable;
 
-        int bind(View view) {
-            if (owner.get() != view) {
+        void apply(View photo) {
+            if (owner.get() != photo) {
                 restore();
-                owner = new WeakReference<>(view);
-                nativeDiameter = Math.min(view.getWidth(), view.getHeight());
+                owner = new WeakReference<>(photo);
             }
-            ViewGroup.LayoutParams params = view.getLayoutParams();
-            if (applied < 0 || params.width != applied || params.height != applied) {
-                nativeWidth = params.width;
-                nativeHeight = params.height;
+            if (unavailable) return;
+            try {
+                if (getSize == null) {
+                    getSize = photo.getClass().getMethod("getProfilePhotoSize");
+                    Class<?> type = getSize.getReturnType();
+                    Object[] sizes = type.getEnumConstants();
+                    if (sizes != null) {
+                        for (Object size : sizes) {
+                            if (((Enum<?>) size).name().equals("SMALL")) {
+                                small = size;
+                                break;
+                            }
+                        }
+                    }
+                    if (small == null) {
+                        unavailable = true;
+                        return;
+                    }
+                    setSize = photo.getClass().getMethod("setProfilePhotoSize", type);
+                }
+                Object current = getSize.invoke(photo);
+                // Hosts in this range order their native presets by increasing diameter.
+                if (current instanceof Enum<?> size && size.ordinal() > ((Enum<?>) small).ordinal()) {
+                    original = current;
+                    setSize.invoke(photo, small);
+                } else if (current != small) {
+                    original = null;
+                }
+            } catch (ReflectiveOperationException | RuntimeException exception) {
+                unavailable = true;
             }
-            return nativeDiameter;
-        }
-
-        void apply(int diameter) {
-            View view = owner.get();
-            if (view != null) resize(view, diameter, diameter);
-            applied = diameter;
         }
 
         void restore() {
-            View view = owner.get();
-            if (view != null && applied >= 0) {
-                ViewGroup.LayoutParams params = view.getLayoutParams();
-                if (params.width == applied && params.height == applied) resize(view, nativeWidth, nativeHeight);
+            View photo = owner.get();
+            try {
+                if (photo != null && original != null && setSize != null && getSize.invoke(photo) == small)
+                    setSize.invoke(photo, original);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // The host can replace or unload its renderer during teardown.
             }
             owner.clear();
-            applied = -1;
+            getSize = setSize = null;
+            small = original = null;
+            unavailable = false;
+        }
+    }
+
+    private static final class TitleSizeOwner {
+        private WeakReference<TextView> owner = new WeakReference<>(null);
+        private float original, applied;
+
+        void apply(TextView title) {
+            if (owner.get() != title) {
+                restore();
+                owner = new WeakReference<>(title);
+            }
+            float current = title.getTextSize();
+            if (current == applied) return;
+            original = current;
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, FmxHeaderPresentation.titleSize(original));
+            applied = title.getTextSize();
         }
 
-        private static void resize(View view, int width, int height) {
-            ViewGroup.LayoutParams params = view.getLayoutParams();
-            if (params.width == width && params.height == height) return;
-            params.width = width;
-            params.height = height;
-            view.setLayoutParams(params);
+        void restore() {
+            TextView title = owner.get();
+            if (title != null && original > 0 && title.getTextSize() == applied)
+                title.setTextSize(TypedValue.COMPLEX_UNIT_PX, original);
+            owner.clear();
+            original = applied = 0f;
         }
     }
 }
