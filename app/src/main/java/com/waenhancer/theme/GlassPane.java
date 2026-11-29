@@ -60,7 +60,8 @@ public final class GlassPane extends FrameLayout {
     private final LiveBackdrop backdrop = new LiveBackdrop();
     private final int[] hostLocation = new int[2];
     private final int[] otherLocation = new int[2];
-    private final ViewTreeObserver.OnPreDrawListener preDraw = this::onPreDrawCapture;
+    private final ViewTreeObserver.OnPreDrawListener preDraw =
+            () -> preparedFrame() || onPreDrawCapture();
     private final CaptureScheduler scheduler = new CaptureScheduler();
     private final ViewTreeObserver.OnScrollChangedListener scrolled =
             () -> scheduler.activity(SystemClock.uptimeMillis());
@@ -103,6 +104,7 @@ public final class GlassPane extends FrameLayout {
     private boolean liveReadyNotified;
     /** Choreographer frame of the last completed capture; dedupes a same-frame second call. */
     private long capturedFrame = Long.MIN_VALUE;
+    private long ownerPreparedFrame = Long.MIN_VALUE;
     /** Optional debug-only markers, never consulted by the compositor's decisions. */
     private String probeWaitReason;
     private long probeCaptureId;
@@ -154,6 +156,17 @@ public final class GlassPane extends FrameLayout {
     public boolean hasLiveRecording() {
         return !suspended && backdrop.hasRecording() && captureWidth == getWidth()
                 && captureHeight == getHeight();
+    }
+
+    /** Reconcile this frame before an owner replaces an opaque native backing. */
+    public boolean prepareCurrentFrame() {
+        if (!preparedFrame()) onPreDrawCapture();
+        ownerPreparedFrame = frameToken();
+        return hasLiveRecording();
+    }
+
+    private boolean preparedFrame() {
+        return ownerPreparedFrame == frameToken();
     }
 
     /** Optional owner callback; never invoked from the middle of a native view traversal. */
@@ -336,6 +349,7 @@ public final class GlassPane extends FrameLayout {
         suspended = value;
         if (value) {
             recovery.suspend();
+            if (isAttachedToWindow()) LiveBudget.forWindow(getRootView()).releasePane(this);
             observe(false);
             removeCallbacks(retryFrame);
             backdrop.release();
@@ -351,6 +365,7 @@ public final class GlassPane extends FrameLayout {
     private void revalidate(String reason) {
         SurfaceRecovery.State before = recovery.state();
         backdrop.release();
+        ownerPreparedFrame = Long.MIN_VALUE;
         liveReadyNotified = false;
         // The released pixels cannot be presented: the next permitted pre-draw recaptures
         // instead of waiting for the rest gap, which would otherwise draw a transparent frame.

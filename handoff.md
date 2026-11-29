@@ -2,6 +2,30 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## FMX v2 conversation header glass (2026-11-29)
+
+Branch `fix/fmx-v2-conversation-glass`, based on master `e481cf8` after #177. The owner requested a draft and a signed CI preview for physical validation. Follow that direction for this PR. Leave it unmerged.
+
+The owner Inspector confirmed a 1440 × 467 fixed card at y=101 outside the list and the toolbar holder. Its upper block (234 px) and lower block (233 px) use flat fills. The existing 1404 × 168 compact capsule overlapped the top block. The native Back, call and menu controls remained in the toolbar.
+
+| Consumer build | Fixed host ID and XML | Upper and lower IDs and XML |
+| --- | --- | --- |
+| 2.26.38.74 (263807433) | `0x7f0b1561`, `res/g53.xml` | `0x7f0b15c8`, `0x7f0b15b4`, `res/hr5.xml` |
+| 2.26.46.82 (264608200) | `0x7f0b1806`, `res/hla.xml` | `0x7f0b1871`, `0x7f0b185d`, `res/h_c.xml` |
+
+The two original bases match the hashes in the port handoff. AAPT2 and binary XML inspection confirmed the fixed FrameLayout with an optional bottom divider, shared upper/lower LinearLayouts, subtitle carousel, profile photo, and action rows. The later layout adds `fmx_v2_info_separator` and has additional FMX stubs elsewhere. Both v2 layouts carry business and safety/contact actions with native conditional binding. DEX inspection found different card binders and morph helpers and explicit native visibility/alpha changes on toolbar children. Account rollout and the WhatsApp Business app still need physical evidence.
+
+`ConversationGlassPanes` resolves the fixed FMX v2 resource contract out of the list and toolbar. The existing pre-draw samples the clipped block rectangles, accumulated alpha and search ownership. It switches between the compact pane and one FMX decoration pane, which follows the native transformed bounds. Capture enters through the existing `GlassPane`, using the message list and wallpaper with identity/ancestry checks at the card boundary and the existing graph guard. Flat backing fills and semantic text/tints are owned only while live glass can present. Original drawables and colors are restored with ownership checks. Native buttons, ripples, photos and badges retain their original styling and input. The FMX path never reserves extra space in the message list. Inspector events are `FMX_HEADER_EXPANDED`, `FMX_HEADER_GLASS`, and `FMX_HEADER_COLLAPSED`. Their payloads contain only state, size or reason.
+
+Device test order after installing the signed preview and restarting WhatsApp in the existing LSPosed scope:
+
+1. On 2.26.46.82, open the known FMX conversation at its start with Conversation header glass enabled. Confirm one continuous surface, readable name/subtitle/details and working Back, call, overflow, profile and catalog controls. Check a bright and a dark wallpaper and check both light and dark app themes.
+2. Scroll compact → expanded → compact, repeatedly reversing direction mid-transition. Repeat with fast scrolling and with a retained but hidden card. Confirm that the compact pill returns, with no stacked material, layout jump, text flash or list-padding change attributed to FMX.
+3. Open and close conversation search from each state. Switch from the FMX chat to a regular chat and back. Leave the activity, re-enter and repeat after disabling and re-enabling only Conversation header glass. Confirm native fills and colours on disable and no stale glass/tints after rebinding.
+4. Replay on 2.26.38.74 and on any account variant with the fixed v2 host and safety/contact actions. Capture Inspector events and geometry only. Check Logcat for RenderThread or RenderNode errors and the Inspector for extra capture/transition activity after settling.
+
+Offline validation includes focused JUnit presentation and graph tests plus the repository source and compositor checks. Local Gradle initially failed while downloading its wrapper distribution. The existing PR workflow runs full Android unit tests, lint, compilation and the owner-signed preview job. Physical animation, hardware rendering and controls remain pending on the preview.
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.
