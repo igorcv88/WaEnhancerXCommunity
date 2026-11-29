@@ -219,6 +219,11 @@ final class ConversationGlassPanes {
         final WeakHashMap<ImageView, ColorStateList> appliedIcons = new WeakHashMap<>();
         final WeakHashMap<View, Boolean> backings = new WeakHashMap<>();
         ColorStateList primary, secondary;
+
+        boolean owns(View view) {
+            View card = host.get();
+            return card != null && (card == view || isAncestor(card, view));
+        }
     }
 
     private final Host host;
@@ -247,8 +252,7 @@ final class ConversationGlassPanes {
     boolean owns(View view) {
         for (Screen screen : screens.values()) {
             if (screen.headerOn && view == screen.holder.get()) return true;
-            View fmx = screen.fmx.host.get();
-            if (screen.headerOn && fmx != null && (view == fmx || isAncestor(fmx, view))) return true;
+            if (screen.headerOn && screen.fmx.owns(view)) return true;
             ViewGroup footer = screen.footer.get();
             if (screen.footerOn && footer != null && (view == footer || isAncestor(footer, view))) {
                 if (view == footer || ownedComposerNode(view, footer)) return true;
@@ -282,6 +286,7 @@ final class ConversationGlassPanes {
                 if (!screen.suspended && screen.band != null) screen.band.setWallpaper(screen.wallpaper.get());
             });
         }
+        if (screen != null && screen.headerOn && screen.fmx.owns(view)) return true;
         ViewGroup footer = screen == null ? null : screen.footer.get();
         if (screen == null || !screen.footerOn || footer == null
                 || (view != footer && !isAncestor(footer, view))) return false;

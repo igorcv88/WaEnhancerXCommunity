@@ -268,11 +268,13 @@ public final class InspectorTrace {
         glassEvent(reason, detail);
     }
 
-    private static boolean allowedGlassReason(String reason) {
+    static boolean allowedGlassReason(String reason) {
         if (reason == null) return false;
         return "shared-bubble-draw".equals(reason) || "shared-bubble-draw-error".equals(reason)
                 || reason.startsWith("SOURCE_") || reason.startsWith("BUBBLE_")
-                || reason.startsWith("INSPECTOR_");
+                || reason.startsWith("INSPECTOR_")
+                || "FMX_HEADER_EXPANDED".equals(reason) || "FMX_HEADER_GLASS".equals(reason)
+                || "FMX_HEADER_COLLAPSED".equals(reason);
     }
 
     private static JSONObject base(String kind, Activity activity) throws Exception {
