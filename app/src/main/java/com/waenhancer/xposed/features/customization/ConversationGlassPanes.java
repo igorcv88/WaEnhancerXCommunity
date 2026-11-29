@@ -1431,7 +1431,7 @@ final class ConversationGlassPanes {
             return;
         }
         AbsListView list = screen.list.get();
-        boolean atEnd = list != null && restsAtEnd(list);
+        boolean atEnd = screen.fmx.host.get() == null && list != null && restsAtEnd(list);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) listHost.getLayoutParams();
         screen.listHostBottomMargin = lp.bottomMargin;
         screen.floatedFooterHeight = h;
@@ -1439,7 +1439,7 @@ final class ConversationGlassPanes {
         lp.bottomMargin = -h;
         listHost.setLayoutParams(lp);
         footer.setTranslationY(-COMPOSE_LIFT_DP * footer.getResources().getDisplayMetrics().density);
-        if (atEnd) keepAtEnd(list);
+        if (atEnd) keepAtEnd(screen, list);
         host.report("conv-footer-float", "conversation footer floated (h=" + h + ")");
     }
 
