@@ -206,8 +206,9 @@ final class ConversationGlassPanes {
         Boolean presentingGlass;
         final Rect upperVisible = new Rect(), lowerVisible = new Rect(), searchVisible = new Rect();
         final Rect upperBounds = new Rect(), lowerBounds = new Rect();
-        final Matrix toCard = new Matrix();
+        final Matrix projection = new Matrix();
         final RectF transformedBounds = new RectF();
+        final Rect localClip = new Rect(), mappedClip = new Rect();
         WeakReference<View> upper = new WeakReference<>(null), lower = new WeakReference<>(null);
         WeakReference<View> toolbarForegroundOwner = new WeakReference<>(null);
         Drawable toolbarForeground;
@@ -774,8 +775,8 @@ final class ConversationGlassPanes {
         View upper = findById(card, FMX_UPPER_ID);
         View lower = findById(card, FMX_LOWER_ID);
         boolean searching = visibleAlpha(search, fmx.searchVisible) > 0f;
-        float upperAlpha = visibleAlpha(upper, fmx.upperVisible);
-        float lowerAlpha = visibleAlpha(lower, fmx.lowerVisible);
+        float upperAlpha = fmxBlockAlpha(upper, card, fmx, fmx.upperVisible, fmx.upperBounds);
+        float lowerAlpha = fmxBlockAlpha(lower, card, fmx, fmx.lowerVisible, fmx.lowerBounds);
         if (!FmxHeaderPresentation.isExpanded(searching, upperAlpha, lowerAlpha,
                 fmx.upperVisible.top, fmx.upperVisible.bottom, fmx.lowerVisible.top,
                 fmx.lowerVisible.bottom, Math.min(fmx.upperVisible.right, fmx.lowerVisible.right)
@@ -817,8 +818,6 @@ final class ConversationGlassPanes {
         // The pane inherits the container's native alpha. Only carry the extra fade from
         // the two content blocks, including any intermediate animated wrapper.
         fmx.pane.setAlpha(Math.min(relativeAlpha(upper, card), relativeAlpha(lower, card)));
-        fmxBounds(upper, card, fmx, fmx.upperBounds);
-        fmxBounds(lower, card, fmx, fmx.lowerBounds);
         fmx.upperBounds.union(fmx.lowerBounds);
         Rect bounds = fmx.upperBounds;
         GlassSpec material = host.material(screen.root.get());
@@ -852,12 +851,31 @@ final class ConversationGlassPanes {
         InspectorTrace.glassEvent("FMX_HEADER_GLASS", live ? "state=live" : "state=native");
     }
 
-    private static void fmxBounds(View view, View card, FmxHeader fmx, Rect out) {
-        fmx.toCard.reset();
-        view.transformMatrixToGlobal(fmx.toCard);
-        card.transformMatrixToLocal(fmx.toCard);
-        fmx.transformedBounds.set(0, 0, view.getWidth(), view.getHeight());
-        fmx.toCard.mapRect(fmx.transformedBounds);
+    private static float fmxBlockAlpha(View block, View card, FmxHeader fmx, Rect visible, Rect bounds) {
+        float alpha = visibleAlpha(block, visible);
+        if (alpha <= 0f) return 0f;
+
+        fmx.transformedBounds.set(0, 0, block.getWidth(), block.getHeight());
+        mapFmxRect(block, card, fmx, bounds);
+        // Both host morph helpers animate clipBounds. Clips between the block and the
+        // fixed host also constrain the pane, which is mounted outside those wrappers.
+        for (View view = block; view != null && view != card; view = parentView(view)) {
+            if (!view.getClipBounds(fmx.localClip)) continue;
+            if (fmx.localClip.isEmpty()) return 0f;
+            fmx.transformedBounds.set(fmx.localClip);
+            mapFmxRect(view, card, fmx, fmx.mappedClip);
+            if (!bounds.intersect(fmx.mappedClip)) return 0f;
+        }
+        fmx.transformedBounds.set(bounds);
+        mapFmxRect(card, card.getRootView(), fmx, fmx.mappedClip);
+        return visible.intersect(fmx.mappedClip) ? alpha : 0f;
+    }
+
+    private static void mapFmxRect(View source, View target, FmxHeader fmx, Rect out) {
+        fmx.projection.reset();
+        source.transformMatrixToGlobal(fmx.projection);
+        target.transformMatrixToLocal(fmx.projection);
+        fmx.projection.mapRect(fmx.transformedBounds);
         fmx.transformedBounds.roundOut(out);
     }
 
