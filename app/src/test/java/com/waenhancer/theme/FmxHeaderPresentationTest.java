@@ -85,6 +85,25 @@ public class FmxHeaderPresentationTest {
         assertEquals(132, FmxHeaderPresentation.alignedStart(132, 162, 162, 1440, 48));
     }
 
+    @Test
+    public void topClearanceFollowsTheBottomGapWithoutChangingTheBottom() {
+        assertEquals(48, FmxHeaderPresentation.topPadding(30, 48, 48));
+        assertEquals(54, FmxHeaderPresentation.topPadding(30, 54, 48));
+        assertEquals(48, FmxHeaderPresentation.topPadding(30, 0, 48));
+    }
+
+    @Test
+    public void scrollingCannotRewriteTheRestingListReservation() {
+        var reservation = new FmxHeaderPresentation.ListReservation();
+        assertEquals(12, reservation.resolve(1440, 168, 101, false, 70, 12));
+        assertEquals(24, reservation.resolve(1440, 168, 101, true, 24, 12));
+        assertEquals(24, reservation.resolve(1440, 168, 101, true, 141, 24));
+        assertEquals(24, reservation.resolve(1080, 168, 101, false, 90, 24));
+        assertEquals(34, reservation.resolve(1080, 168, 101, true, 34, 24));
+        reservation.reset();
+        assertEquals(16, reservation.resolve(1080, 168, 101, true, 16, 34));
+    }
+
     private static boolean expanded(boolean searching, float upperAlpha, float lowerAlpha,
                                     int lowerTop, int lowerBottom, int sharedWidth) {
         return FmxHeaderPresentation.isExpanded(searching, upperAlpha, lowerAlpha,

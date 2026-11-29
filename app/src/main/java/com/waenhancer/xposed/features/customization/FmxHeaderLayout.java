@@ -18,12 +18,15 @@ final class FmxHeaderLayout {
     private final PhotoSizeOwner photoSize = new PhotoSizeOwner();
     private final TitleSizeOwner titleSize = new TitleSizeOwner();
     private final PaddingOwner infoPadding = new PaddingOwner(), buttonsPadding = new PaddingOwner();
-    private final PaddingOwner backPadding = new PaddingOwner();
+    private final PaddingOwner backPadding = new PaddingOwner(), toolbarPadding = new PaddingOwner();
 
-    void apply(View card, View upper, View back, int upperStart, float density) {
+    void apply(View card, View upper, View toolbar, View back, int upperStart, int endInset, float density) {
         Padding nativeBack = backPadding.bind(back);
         // ImageView centers its icon within the content box. Preserve the button's hit area.
         backPadding.apply(nativeBack.start() + Math.round(10f * density));
+        Padding nativeToolbar = toolbarPadding.bind(toolbar);
+        toolbarPadding.apply(new Padding(nativeToolbar.start(), nativeToolbar.top(),
+                nativeToolbar.end() + endInset, nativeToolbar.bottom()));
 
         View photo = findById(upper, "fmx_v2_photo");
         View wrapper = findById(upper, "fmx_v2_photo_container");
@@ -60,7 +63,8 @@ final class FmxHeaderLayout {
     }
 
     private static void alignStart(PaddingOwner owner, View row, View content, View card, int photoStart, boolean rtl) {
-        if (row == null || row.getWidth() <= 0 || content == null) return;
+        if (row == null || row.getWidth() <= 0 || content == null
+                || row.isLayoutRequested() || content.isLayoutRequested()) return;
         owner.bind(row);
         int next = FmxHeaderPresentation.alignedStart(row.getPaddingStart(), leading(content, card, rtl),
                 photoStart, row.getWidth(), row.getPaddingEnd());
@@ -80,6 +84,7 @@ final class FmxHeaderLayout {
 
     void restore() {
         backPadding.restore();
+        toolbarPadding.restore();
         photoSize.restore();
         titleSize.restore();
         infoPadding.restore();
@@ -101,9 +106,12 @@ final class FmxHeaderLayout {
         }
 
         void apply(int start) {
+            apply(new Padding(start, original.top(), original.end(), original.bottom()));
+        }
+
+        void apply(Padding next) {
             View view = owner.get();
             if (view == null) return;
-            Padding next = new Padding(start, original.top(), original.end(), original.bottom());
             if (!next.equals(read(view))) set(view, next);
             applied = next;
         }

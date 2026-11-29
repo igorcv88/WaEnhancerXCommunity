@@ -154,10 +154,11 @@ public final class GlassPane extends FrameLayout {
 
     /** Whether a complete live recording for the current geometry is ready to present. */
     private boolean coalesceAnimatedGeometry;
-    private long lastGeometryCapture = -1L;
+    private static final long ANIMATED_CAPTURE_INTERVAL_MS = 32L;
+    private long lastCaptureAt = -1L;
     private float capturedGeometryRadius;
 
-    /** An animated decoration can reuse its own recording for up to two 60 Hz frames. */
+    /** An animated decoration can reuse its own recording across size and scroll updates. */
     public void setCoalesceAnimatedGeometry(boolean enabled) {
         coalesceAnimatedGeometry = enabled;
     }
@@ -458,7 +459,7 @@ public final class GlassPane extends FrameLayout {
             boolean geometryChanged = captureWidth != getWidth() || captureHeight != getHeight()
                     || coalesceAnimatedGeometry && Float.compare(capturedGeometryRadius, radius()) != 0;
             if (geometryChanged) {
-                long remaining = lastGeometryCapture + 32L - now;
+                long remaining = lastCaptureAt + ANIMATED_CAPTURE_INTERVAL_MS - now;
                 if (coalesceAnimatedGeometry && backdrop.hasRecording() && remaining > 0L) {
                     scheduleFrame(remaining);
                     return true;
@@ -513,6 +514,11 @@ public final class GlassPane extends FrameLayout {
                     && backdrop.hasRecording() && !recovery.retryDue(now)
                     && !scheduler.hasPendingCapture()) {
                 probeWait("unchanged-live-frame"); return true;
+            }
+            long remaining = lastCaptureAt + ANIMATED_CAPTURE_INTERVAL_MS - now;
+            if (coalesceAnimatedGeometry && backdrop.hasRecording() && remaining > 0L) {
+                scheduleFrame(remaining);
+                return true;
             }
             int decision;
             if (captureNow) {
@@ -569,7 +575,7 @@ public final class GlassPane extends FrameLayout {
                                 + " status=" + backdrop.status());
             }
             if (captured) {
-                lastGeometryCapture = now;
+                lastCaptureAt = now;
                 capturedFrame = frame;
                 SurfaceRecovery.State before = recovery.state();
                 recovery.ready();

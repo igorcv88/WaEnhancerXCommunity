@@ -206,6 +206,9 @@ final class ConversationGlassPanes {
         String presentingGlass;
         long lastLiveFrame = -1L;
         int actionReservation;
+        int actionReservationWidth;
+        WeakReference<AbsListView> paddedList = new WeakReference<>(null);
+        final FmxHeaderPresentation.ListReservation listReservation = new FmxHeaderPresentation.ListReservation();
         WeakReference<View> paddedUpper = new WeakReference<>(null);
         FmxHeaderPresentation.Padding nativePadding, appliedPadding;
         final Rect upperVisible = new Rect(), lowerVisible = new Rect(), searchVisible = new Rect();
@@ -557,6 +560,8 @@ final class ConversationGlassPanes {
             removePane(screen.fmx.pane);
             screen.fmx.pane = null;
             screen.fmx.host = new WeakReference<>(fmxHost);
+            screen.fmx.paddedList.clear();
+            screen.fmx.listReservation.reset();
         }
         enableConversationFullscreen(screen, holder);
         if (screen.holderListener == null) {
@@ -923,14 +928,20 @@ final class ConversationGlassPanes {
         }
         float density = upper.getResources().getDisplayMetrics().density;
         int gap = Math.round(8f * density); // Includes the photo's overscan beyond its container.
-        fmx.actionReservation = Math.max(fmx.actionReservation, actionsWidth);
+        int endInset = Math.round(6f * density);
+        if (actionsWidth > 0 && (fmx.actionReservation == 0 || fmx.actionReservationWidth != card.getWidth())) {
+            fmx.actionReservation = actionsWidth + endInset;
+            fmx.actionReservationWidth = card.getWidth();
+        }
         FmxHeaderPresentation.Padding next = fmx.nativePadding.reserve(back.getWidth(),
                 fmx.actionReservation, gap, card.getWidth());
-        int top = Math.max(next.top(), Math.round(10f * density));
+        View lower = findById(card, FMX_LOWER_ID);
+        int bottomGap = lower == null ? 0 : lower.getPaddingBottom();
+        int top = FmxHeaderPresentation.topPadding(next.top(), bottomGap, Math.round(16f * density));
         next = new FmxHeaderPresentation.Padding(next.start(), top, next.end(), next.bottom());
         if (!current.equals(next)) upper.setPaddingRelative(next.start(), next.top(), next.end(), next.bottom());
         fmx.appliedPadding = next;
-        fmx.layout.apply(card, upper, back, next.start(), density);
+        fmx.layout.apply(card, upper, toolbar, back, next.start(), endInset, density);
     }
 
     private static FmxHeaderPresentation.Padding readFmxPadding(View upper) {
@@ -948,6 +959,7 @@ final class ConversationGlassPanes {
         fmx.nativePadding = null;
         fmx.appliedPadding = null;
         fmx.actionReservation = 0;
+        fmx.actionReservationWidth = 0;
     }
 
     private static void reportFmxPresentation(FmxHeader fmx, String state) {
@@ -1307,8 +1319,8 @@ final class ConversationGlassPanes {
         }
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) listHost.getLayoutParams();
         if (screen.listHostTopMargin == null) screen.listHostTopMargin = lp.topMargin;
-        int nativeTop = screenTop(listHost) - (lp.topMargin - screen.listHostTopMargin);
-        int overlap = Math.max(0, nativeTop - screenTop(root));
+        int listTop = screen.fmx.host.get() == null ? screenTop(listHost) - screenTop(root) : layoutTop(listHost, root);
+        int overlap = Math.max(0, listTop - (lp.topMargin - screen.listHostTopMargin));
         // Only consume the known system-safe strip, never an arbitrary application offset.
         overlap = Math.min(overlap, screen.fullscreenTopInset);
         int target = screen.listHostTopMargin - overlap;
@@ -2744,8 +2756,8 @@ final class ConversationGlassPanes {
         int gap = Math.round(CHROME_GAP_DP * list.getResources().getDisplayMetrics().density);
         ViewGroup holder = screen.holder.get();
         ViewGroup footerView = screen.footer.get();
-        int top = header && holder != null
-                ? Math.max(0, screenTop(holder) + holder.getHeight() - screenTop(list)) + gap
+        boolean fmx = screen.fmx.host.get() != null;
+        int top = header && holder != null ? headerListPadding(screen, holder, list, gap, fmx)
                 : screen.listPadding[1];
         int bottom = footer && footerView != null
                 ? (screen.floatedFooterHeight == null ? footerView.getHeight() : screen.floatedFooterHeight)
@@ -2753,15 +2765,40 @@ final class ConversationGlassPanes {
                 : screen.listPadding[3];
         if (list.getClipToPadding()) list.setClipToPadding(false);
         if (list.getPaddingTop() != top || list.getPaddingBottom() != bottom) {
-            boolean atEnd = restsAtEnd(list);
+            // The native FMX morph owns the viewport and edge detection.
+            boolean pin = !fmx && restsAtEnd(list);
             list.setPadding(list.getPaddingLeft(), top, list.getPaddingRight(), bottom);
-            if (atEnd) keepAtEnd(list);
+            if (pin) keepAtEnd(screen, list);
         }
         // The sticky date chip may be pinned at the list's edge-to-edge origin instead
         // of below the floating contact header. Record its actual owner before moving it.
         if (header && holder != null && GlassProbe.enabled())
             screen.dateProbe.snapshot(screen.root.get(), holder, screen.listHost.get(),
                     list, screen.fullscreenTopInset);
+    }
+
+    private static int headerListPadding(Screen screen, ViewGroup holder, AbsListView list, int gap, boolean fmx) {
+        View search = fmx ? findById(holder, "search_view_toolbar") : null;
+        if (!fmx || search != null && search.isShown())
+            return Math.max(0, screenTop(holder) + holder.getHeight() - screenTop(list)) + gap;
+
+        FmxHeader state = screen.fmx;
+        if (state.paddedList.get() != list) {
+            state.paddedList = new WeakReference<>(list);
+            state.listReservation.reset();
+        }
+        View root = screen.root.get();
+        int measured = Math.max(0, layoutTop(holder, root) + holder.getHeight() - layoutTop(list, root)) + gap;
+        boolean laidOut = list.getWidth() > 0 && !list.isLayoutRequested() && !holder.isLayoutRequested();
+        return state.listReservation.resolve(list.getWidth(), holder.getHeight(), screen.fullscreenTopInset,
+                laidOut, measured, list.getPaddingTop());
+    }
+
+    private static int layoutTop(View view, View stop) {
+        int top = 0;
+        for (View node = view; node != null && node != stop; node = parentView(node))
+            top += node.getTop();
+        return top;
     }
 
     /** Puts the recorded padding back on the list it was recorded from and forgets the baseline. */
@@ -2785,14 +2822,14 @@ final class ConversationGlassPanes {
     }
 
     /** One pre-draw after a padding change: pin the end again if nothing else moved the list. */
-    private static void keepAtEnd(AbsListView list) {
+    private static void keepAtEnd(Screen screen, AbsListView list) {
         int first = list.getFirstVisiblePosition(), count = list.getCount();
         ViewTreeObserver observer = list.getViewTreeObserver();
         observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 ViewTreeObserver live = observer.isAlive() ? observer : list.getViewTreeObserver();
                 live.removeOnPreDrawListener(this);
-                if (!list.isAttachedToWindow() || list.getCount() != count
+                if (screen.fmx.host.get() != null || !list.isAttachedToWindow() || list.getCount() != count
                         || list.getFirstVisiblePosition() != first || !list.canScrollVertically(1)) return true;
                 list.setSelection(list.getCount() - 1);
                 return false; // the frame with the last row under the pill is never shown

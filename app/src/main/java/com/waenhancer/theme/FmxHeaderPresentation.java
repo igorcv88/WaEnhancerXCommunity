@@ -30,6 +30,30 @@ public final class FmxHeaderPresentation {
         return Math.max(0, Math.min(width - endPadding - 1, padding + photoStart - rowStart));
     }
 
+    public static int topPadding(int current, int bottomGap, int fallbackGap) {
+        return Math.max(current, bottomGap > 0 ? bottomGap : fallbackGap);
+    }
+
+    /** A native FMX reveal can move the viewport without changing its resting chrome reservation. */
+    public static final class ListReservation {
+        private int width = -1, holderHeight, inset, padding;
+
+        public int resolve(int viewportWidth, int headerHeight, int safeInset, boolean laidOut,
+                           int measured, int current) {
+            if (width == viewportWidth && holderHeight == headerHeight && inset == safeInset) return padding;
+            if (!laidOut) return width < 0 ? current : padding;
+            width = viewportWidth;
+            holderHeight = headerHeight;
+            inset = safeInset;
+            padding = measured;
+            return padding;
+        }
+
+        public void reset() {
+            width = -1;
+        }
+    }
+
     public static int sideInset(int width, int preferred) {
         return Math.min(preferred, Math.max(0, (width - 1) / 2));
     }
