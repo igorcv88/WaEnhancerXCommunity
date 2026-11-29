@@ -235,7 +235,8 @@ public class NativeBubbleGlassTest {
         // made tinted bubbles opaque); only its colour follows the untinted material.
         assertEquals(1, body.split("params.tint =", -1).length - 1);
         assertTrue(body.contains("params.tint = (params.tint & 0xFF000000) | washRgb;"));
-        assertTrue(body.contains("params.refractHeight = Math.min(BUBBLE_REFRACT_HEIGHT_DP * density, silhouette.height() / 2f);"));
+        assertTrue(body.contains("KyantLens.setAppBand(params, silhouette.width(), silhouette.height(), silhouette.radius,"));
+        assertTrue(body.contains("BUBBLE_REFRACT_HEIGHT_DP * density, BUBBLE_REFRACT_AMOUNT_DP * density"));
         assertEquals(12f, NativeBubbleGlass.BUBBLE_REFRACT_HEIGHT_DP, 0f);
         assertEquals(8f, NativeBubbleGlass.BUBBLE_REFRACT_AMOUNT_DP, 0f);
         String app = read("src/main/java/com/waenhancer/xposed/features/customization/AppLiquidGlass.java");
