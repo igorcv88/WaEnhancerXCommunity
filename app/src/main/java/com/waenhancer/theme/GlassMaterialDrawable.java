@@ -366,7 +366,7 @@ public final class GlassMaterialDrawable extends Drawable implements Drawable.Ca
                 "drawable=" + GlassTrace.id(this) + " canvasOwned=" + canvasOwned
                         + " size=" + w + "x" + h + " budget=" + budgetStatus);
         GlassOptics optics = GlassOptics.current();
-        if (optics.corrected && optics.geometry) {
+        if (optics.exactLiveCapture()) {
             int left = canvasOffsetX + b.left + area.left, top = canvasOffsetY + b.top + area.top;
             boolean success = live.capture(w, h, radius, density, material,
                     (canvas, padding) -> BehindRecorder.paintExact(canvas, host, left, top, w, h, padding));

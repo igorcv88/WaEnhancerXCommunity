@@ -67,8 +67,8 @@ public final class LiveBudget {
 
     /** Passes a surface's effect runs: three with the Gaussian graph, one otherwise. */
     public static int passes(GlassOptics optics, GlassSpec spec, float density) {
-        // OneMate: colour filter + Gaussian + lens/surface/highlight (seven taps in the bubble
-        // only; app surfaces sample once per pixel).
+        // OneMate: two Gaussian passes and a lens pass. The lens samples the blurred
+        // input again near the outline for incident light and partial coverage recovery.
         if (optics.oneMate && KyantLens.isAvailable()) return 3;
         if (!optics.needsBlur() || LensModel.sigmaPx(spec, density) <= 0f) return 1;
         // Detail blur + two reconstruction passes + soft blur + finish. PLUS is an additional

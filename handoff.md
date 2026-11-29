@@ -2,9 +2,17 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Liquid Glass perimeter (2026-11-29)
+
+- PR [#180](https://github.com/igorcv88/WaEnhancerXCommunity/pull/180), branch `fix/liquid-glass-perimeter`, now integrates `master@0128d63f` with #179. The owner approved the physical test and authorized merging into master and dispatching the stable APK release. The expanded FMX header, compact header and composer use the shared pane. Run the existing PR checks on the combined tree before merging.
+- OneMate records padded inputs with exact placement, preserves blur and tint, and applies a bounded refraction band plus local incident lighting. Coverage recovery uses only the same blurred source. The approved navigation body and selected capsule use their existing optical profiles.
+- [Audit and physical checks](docs/GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
+
+- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The owner approved the physical result of the signed follow-up. The combined tree is subject to the existing PR checks. See the [three-stage audit and Inspector instructions](docs/GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
+
 ## FMX v2 conversation header glass (2026-11-29)
 
-Draft PR [#179](https://github.com/igorcv88/WaEnhancerXCommunity/pull/179), branch `fix/fmx-v2-conversation-glass`, based on master `e481cf8` after #177. The owner requested a draft and a signed CI preview for physical validation. Follow that direction for this PR. Leave it unmerged.
+PR [#179](https://github.com/igorcv88/WaEnhancerXCommunity/pull/179), branch `fix/fmx-v2-conversation-glass`, based on master `e481cf8` after #177 and merged by the owner as `0128d63f`. The remaining text records the development and preview history. PR #180 integrates with the merged FMX implementation.
 
 The owner Inspector confirmed a 1440 × 467 fixed card at y=101 outside the list and the toolbar holder. Its upper block (234 px) and lower block (233 px) use flat fills. The existing 1404 × 168 compact capsule overlapped the top block. The native Back, call and menu controls remained in the toolbar.
 

@@ -708,7 +708,8 @@ public final class LiquidLens {
      * @param density        display density
      * @return true when a lens is now installed
      */
-    public static boolean apply(View view, GlassSpec spec, float cornerRadiusPx, float density) {
+    static boolean apply(View view, GlassSpec spec, float cornerRadiusPx, float density,
+                         boolean appPerimeter) {
         if (view == null) {
             status = "no view";
             return false;
@@ -717,7 +718,7 @@ public final class LiquidLens {
         // finish while the app-pane candidates are calibrated against it.
         GlassOptics optics = GlassOptics.current().withProfile(GlassOptics.Profile.BASELINE);
         if (optics.oneMate && KyantLens.isAvailable() && isActiveFor(spec)) {
-            Boolean result = applyOneMate(view, spec, cornerRadiusPx, density);
+            Boolean result = applyOneMate(view, spec, cornerRadiusPx, density, appPerimeter);
             if (result != null) return result;
         } else if (oneMate.remove(view) != null) {
             installed.remove(view);
@@ -831,7 +832,7 @@ public final class LiquidLens {
      * Null when it could not be built, so the caller carries on with the classic lenses.
      */
     private static Boolean applyOneMate(View view, GlassSpec spec, float cornerRadiusPx,
-                                        float density) {
+                                        float density, boolean appPerimeter) {
         int width = view.getWidth();
         int height = view.getHeight();
         if (width <= 0 || height <= 0) {
@@ -844,6 +845,7 @@ public final class LiquidLens {
             oneMate.put(view, lens);
         }
         KyantLens.Params params = KyantLens.surface(spec, height, density, KyantLens.surfaceAlpha255());
+        if (appPerimeter) KyantLens.useAppPerimeter(params, width, height, cornerRadiusPx, density);
         boolean changed = lens.update(params, width, height, cornerRadiusPx, 0f, 0f);
         if (lens.effect() == null) {
             oneMate.remove(view);
@@ -854,7 +856,8 @@ public final class LiquidLens {
             corrected.remove(view);
             view.setRenderEffect(lens.effect());
         }
-        status = "active: onemate " + width + "x" + height;
+        status = "active: onemate " + width + "x" + height
+                + (appPerimeter ? " light=blurred-outline" : "");
         return true;
     }
 

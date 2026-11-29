@@ -2714,7 +2714,7 @@ public final class AppLiquidGlass extends Feature {
             }
             if (plan.unsupportedReason()==null) textureIdentity=identity;
             bubbleSource.update(plan,
-                    com.waenhancer.theme.ConversationBackdropSource.blurRadius(material,window.getResources().getDisplayMetrics().density));
+                    com.waenhancer.theme.ConversationBackdropSource.blurRadius(window.getResources().getDisplayMetrics().density));
         }
         void wallpaperChanged(View target) {
             if (installing || closed || suspended) return;

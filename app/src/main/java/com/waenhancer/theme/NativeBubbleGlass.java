@@ -441,14 +441,14 @@ public final class NativeBubbleGlass {
             }
             // Same material as the approved composer/header: neutral wash at the opacity slider,
             // its colour from the untinted material. Bubble Colors filter the blur (uHue).
-            KyantLens.Params params = KyantLens.appSurface(spec, silhouette.height(), density,
+            KyantLens.Params params = KyantLens.appSurface(spec, silhouette.width(), silhouette.height(), silhouette.radius, density,
                     KyantLens.surfaceAlpha255());
             params.tint = (params.tint & 0xFF000000) | washRgb;
             // No tail: owner review 2026-11-03 ("the little stroke outside the first message").
             // The glass is the rounded body only; the native silhouette still masks it.
             params.fullCover = 0f;
-            params.refractHeight = Math.min(BUBBLE_REFRACT_HEIGHT_DP * density, silhouette.height() / 2f);
-            params.refractAmount = BUBBLE_REFRACT_AMOUNT_DP * density;
+            KyantLens.setAppBand(params, silhouette.width(), silhouette.height(), silhouette.radius,
+                    BUBBLE_REFRACT_HEIGHT_DP * density, BUBBLE_REFRACT_AMOUNT_DP * density);
             params.contourGain *= BUBBLE_RIM_GAIN;
             params.highlight *= BUBBLE_HIGHLIGHT_GAIN;
             params.strokeWidth = BUBBLE_STROKE_DP * density;

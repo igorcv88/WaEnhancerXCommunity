@@ -563,8 +563,8 @@ public class BubbleGlassStabilityTest {
         GlassSpec tinted = base.withBubbleTint(0xFF0A2D49);
         try {
             KyantLens.publishBubbleColourAmount(0.7f);
-            KyantLens.Params plain = KyantLens.appSurface(base, 120, 3f, 46);
-            KyantLens.Params colored = KyantLens.appSurface(tinted, 120, 3f, 46);
+            KyantLens.Params plain = KyantLens.appSurface(base, 300, 120, 60f, 3f, 46);
+            KyantLens.Params colored = KyantLens.appSurface(tinted, 300, 120, 60f, 3f, 46);
             assertEquals("same wash alpha as untinted glass", plain.tint >>> 24, colored.tint >>> 24);
             float[] filter = KyantLens.glassFilter(0x0A2D49);
             assertEquals(filter[0], colored.filterR, 0f);
@@ -574,7 +574,7 @@ public class BubbleGlassStabilityTest {
             assertEquals("untinted surfaces get no filter", 0f, plain.hueAmount, 0f);
             assertNotEquals("a colour change rebuilds the effect", plain.key(), colored.key());
             KyantLens.publishBubbleColourAmount(0f);
-            assertEquals("0% is plain glass", 0f, KyantLens.appSurface(tinted, 120, 3f, 46).hueAmount, 0f);
+            assertEquals("0% is plain glass", 0f, KyantLens.appSurface(tinted, 300, 120, 60f, 3f, 46).hueAmount, 0f);
         } finally {
             KyantLens.publishBubbleColourAmount(0.7f);
         }
