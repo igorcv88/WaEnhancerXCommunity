@@ -4,11 +4,59 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 
 ## Liquid Glass perimeter (2026-11-29)
 
-- Branch `fix/liquid-glass-perimeter`, based on `master@b0a04ae2`. The app-wide optical change targets master independently of #179's FMX layout. Expanded FMX consumes the shared pane if its branch is also present. Owner instruction supersedes the AGENTS ready-for-review default. Keep the optics PR in draft for physical validation.
+- PR [#180](https://github.com/igorcv88/WaEnhancerXCommunity/pull/180), branch `fix/liquid-glass-perimeter`, now integrates `master@0128d63f` with #179. The owner approved the physical test and authorized merging into master and dispatching the stable APK release. The expanded FMX header, compact header and composer use the shared pane. Run the existing PR checks on the combined tree before merging.
 - OneMate records padded inputs with exact placement, preserves blur and tint, and applies a bounded refraction band plus local incident lighting. Coverage recovery uses only the same blurred source. The approved navigation body and selected capsule use their existing optical profiles.
 - [Audit and physical checks](docs/GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
 
-- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The signed follow-up needs the two-corner physical retest. See the [three-stage audit and Inspector instructions](docs/GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
+- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The owner approved the physical result of the signed follow-up. The combined tree is subject to the existing PR checks. See the [three-stage audit and Inspector instructions](docs/GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
+
+## FMX v2 conversation header glass (2026-11-29)
+
+PR [#179](https://github.com/igorcv88/WaEnhancerXCommunity/pull/179), branch `fix/fmx-v2-conversation-glass`, based on master `e481cf8` after #177 and merged by the owner as `0128d63f`. The remaining text records the development and preview history. PR #180 integrates with the merged FMX implementation.
+
+The owner Inspector confirmed a 1440 × 467 fixed card at y=101 outside the list and the toolbar holder. Its upper block (234 px) and lower block (233 px) use flat fills. The existing 1404 × 168 compact capsule overlapped the top block. The native Back, call and menu controls remained in the toolbar.
+
+| Consumer build | Fixed host ID and XML | Upper and lower IDs and XML |
+| --- | --- | --- |
+| 2.26.38.74 (263807433) | `0x7f0b1561`, `res/g53.xml` | `0x7f0b15c8`, `0x7f0b15b4`, `res/hr5.xml` |
+| 2.26.46.82 (264608200) | `0x7f0b1806`, `res/hla.xml` | `0x7f0b1871`, `0x7f0b185d`, `res/h_c.xml` |
+
+The two original bases match the hashes in the port handoff. AAPT2 and binary XML inspection confirmed the fixed FrameLayout with an optional bottom divider, shared upper/lower LinearLayouts, subtitle carousel, profile photo, and action rows. The later layout adds `fmx_v2_info_separator`. Its `fmx_header_stub` inflates the same fixed host (`res/hla.xml`). Both v2 layouts carry business and safety/contact actions with native conditional binding. DEX inspection found different card binders and morph helpers and explicit native visibility/alpha changes and animated clip bounds. Account rollout and the WhatsApp Business app still need physical evidence.
+
+`ConversationGlassPanes` resolves the fixed FMX v2 resource contract out of the list and toolbar. The existing pre-draw samples the clipped block rectangles, accumulated alpha and search ownership. It switches between the compact pane and one FMX decoration pane, which follows the native transformed bounds and explicit clips between the blocks and the fixed host. Capture enters through the existing `GlassPane`, using the message list and wallpaper with identity/ancestry checks at the card boundary and the existing graph guard. Flat backing fills and semantic text/tints are owned only while live glass can present. Original drawables and colors are restored with ownership checks. Native buttons, ripples, photos and badges retain their original styling and input. The FMX path never reserves extra space in the message list. Inspector events are `FMX_HEADER_EXPANDED`, `FMX_HEADER_GLASS`, and `FMX_HEADER_COLLAPSED`. The Inspector allows these three reasons explicitly. Their payloads contain only state, size or reason.
+
+Device test order after installing the signed preview and restarting WhatsApp in the existing LSPosed scope:
+
+1. On 2.26.46.82, open the known FMX conversation at its start with Conversation header glass enabled. Confirm one continuous surface, readable name/subtitle/details and working Back, call, overflow, profile and catalog controls. Check a bright and a dark wallpaper and check both light and dark app themes.
+2. Scroll compact → expanded → compact, repeatedly reversing direction mid-transition. Repeat with fast scrolling and with a retained but hidden card. Confirm that the compact pill returns, with no stacked material, layout jump, text flash or list-padding change attributed to FMX.
+3. Open and close conversation search from each state. Switch from the FMX chat to a regular chat and back. Leave the activity, re-enter and repeat after disabling and re-enabling only Conversation header glass. Confirm native fills and colours on disable and no stale glass/tints after rebinding.
+4. Replay on 2.26.38.74 and on any account variant with the fixed v2 host and safety/contact actions. Capture Inspector events and geometry only. Check Logcat for RenderThread or RenderNode errors and the Inspector for extra capture/transition activity after settling.
+
+Offline validation includes focused JUnit presentation and graph tests plus the repository source and compositor checks. Local Gradle initially failed while downloading its wrapper distribution. The existing PR workflow runs full Android unit tests, lint, compilation and the owner-signed preview job. Physical animation, hardware rendering and controls remain pending on the preview.
+
+### Follow-up from the first device preview
+
+The phone video showed the expanded photo overlapping Back and the expanded glass extending to the window edges. It also showed a dark horizontal strip around the compact/expanded switch. The native flat top and lower fills were restored as soon as the lower block stopped meeting the expanded geometry test, and both verified host layouts contain a separate, initially hidden FMX bottom divider. The video alone does not isolate the drawable responsible for each dark frame.
+
+The expanded panel uses the compact capsule's 6 dp side inset. The upper layout reserves each native toolbar control lane, a top gap and clearance for the avatar's overscan. It measures the name and subtitle inside the available width and restores the native padding on release or rebind. The FMX flat fills and the optional native divider remain suppressed while either glass surface is covering residual native FMX content. A capture gap of up to 160 ms can expose the existing wallpaper before native fills are restored. Search and release clear the ownership immediately. The Inspector can report `state=handoff` during this interval.
+
+Repeat the same slow drag in both directions and hold slightly before the compact switch. Verify the photo and Back have separate bounds, the expanded sides line up with the capsule, and the divider and flat strip stay out of the transition. Include a long contact name and a normal conversation in the device pass.
+
+### Follow-up from the second device video
+
+Preview `1f2446bd` showed discrete changes in the visible header height during a slow drag, an expanded avatar larger relative to its title than in compact mode, and lower rows leading from the window rather than the photo column. The next preview starts the FMX reveal from the compact capsule, follows the progressively clipped lower row, and keeps the whole material from taking on the lower row's fade. Only the FMX pane coalesces animated size and radius captures. It can draw its own recording at the new bounds for up to 32 ms and requests a fresh frame at the end of that interval. New source, wallpaper, theme and session epochs still discard their old recordings.
+
+The expanded avatar uses the measured compact avatar-to-title ratio, up to the native expanded size. The native info label and the first visible action chip align at the avatar's leading edge. Back gets extra space inside its existing hit box. Layout changes are scoped to the native FMX host and restored on detach or disable. Validate the slow drag in both directions, an interrupted drag, horizontal chip scrolling, and a longer title on the signed preview. Physical frame pacing and placement remain open.
+
+### Follow-up from the expanded-header screenshot
+
+Preview `43ce49d6` preserved the accepted FMX transition and spacing on the reported device. The expanded photo was still oversized and visibly clipped. Both verified APKs draw WDSProfilePhoto from its internal size preset. The native `getProfilePhotoSize` and `setProfilePhotoSize` methods use version-specific enum types, while the `SMALL` preset is 40 dp and the former layout's `LARGE` preset is 64 dp in both. The module now uses that semantic setter and keeps the host's native wrap-content measurement for the avatar and its wrapper. An unsupported preset API leaves the original size available. The expanded title is 92% of its original size and the upper row uses at least 10 dp top padding, up from 8 dp. The original size preset and type size are restored when the binding ends. Validate the full circular image, title size and accepted transitions on the next preview.
+
+### Follow-up from the scroll-settle video
+
+Preview `978d325f` reached the intended avatar and title sizes. The recording showed a list jump at an edge and a brief content stutter as the FMX card settled. At full expansion the visual top gap was about 10 dp and the bottom gap about 16 dp. The overflow glyph was about 6 dp closer to its edge than Back. The top now uses the native lower-block bottom gap, with a 16 dp fallback. The standard toolbar end has a 6 dp inset to match the Back reference.
+
+The previous generic padding path could schedule `setSelection` and cancel a draw after interpreting the last visible row as a settled list. FMX conversations leave edge selection to the host and hold the measured compact chrome reservation for the same list and viewport geometry. Native translation no longer feeds into the top reservation. The card avoids reading row alignment while layout is pending and holds its action-menu reservation across native visibility changes. Its 32 ms capture interval now applies when scroll damage arrives at a settled height too. The animated shape still follows each native frame. Test a slow drag and a fling into both conversation edges, settle on the expanded card, then scroll the chip row independently. Physical frame pacing and exact margins still require the device.
 
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 

@@ -1251,7 +1251,9 @@ public final class AppLiquidGlass extends Feature {
 
     private static boolean insideConversationHeader(View view) {
         for (View current = view; current != null; ) {
-            if ("search_fragment_and_toolbar_holder".equals(resourceName(current))) return true;
+            String id = resourceName(current);
+            if ("search_fragment_and_toolbar_holder".equals(id)
+                    || ConversationGlassPanes.FMX_CONTAINER_ID.equals(id)) return true;
             android.view.ViewParent parent = current.getParent();
             current = parent instanceof View ? (View) parent : null;
         }
@@ -2389,6 +2391,7 @@ public final class AppLiquidGlass extends Feature {
                             || (binding.outgoing != null && !binding.rowBased
                                 && !LiquidGlassSettings.bubbleEnabled(prefs, binding.outgoing))
                             || !target.isAttachedToWindow()
+                            || (binding.surface == Surface.TOOLBARS && insideConversationHeader(target))
                             || conversation.owns(target)) {
                         releaseBudget(binding);
                         binding.restore(target);

@@ -10,6 +10,13 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class InspectorTraceStoreTest {
+    @Test public void inspectorAcceptsOnlyThePublishedFmxHeaderEvents() {
+        assertTrue(InspectorTrace.allowedGlassReason("FMX_HEADER_EXPANDED"));
+        assertTrue(InspectorTrace.allowedGlassReason("FMX_HEADER_GLASS"));
+        assertTrue(InspectorTrace.allowedGlassReason("FMX_HEADER_COLLAPSED"));
+        assertFalse(InspectorTrace.allowedGlassReason("FMX_HEADER_FRAME"));
+    }
+
     @Test public void combinesBatchesInCompanionPrivateHistory() throws Exception {
         FakeSharedPreferences prefs = new FakeSharedPreferences();
         String first = "[{\"kind\":\"activity\",\"activity\":\"HomeActivity\"}]";

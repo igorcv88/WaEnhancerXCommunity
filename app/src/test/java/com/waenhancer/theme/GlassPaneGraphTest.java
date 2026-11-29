@@ -39,6 +39,19 @@ public class GlassPaneGraphTest {
     }
 
     @Test
+    public void expandedFmxRecordsTheListAndRejectsItsContainerAndAncestors() {
+        conversation();
+        child("coordinator", "fixedFmxHost", "wallpaper");
+        child("fixedFmxHost", "expandedPane", "nativeFmxCard");
+        List<GlassPaneGraph.Pane<String>> live = List.of(
+                new GlassPaneGraph.Pane<>("composerPane", "listHost"));
+        assertNull(GlassPaneGraph.refusal(tree, "expandedPane", "list", live));
+        assertNull(GlassPaneGraph.refusal(tree, "expandedPane", "wallpaper", live));
+        assertNotNull(GlassPaneGraph.refusal(tree, "expandedPane", "fixedFmxHost", live));
+        assertNotNull(GlassPaneGraph.refusal(tree, "expandedPane", "coordinator", live));
+    }
+
+    @Test
     public void ancestorSourceIsRefused() {
         conversation();
         assertNotNull(GlassPaneGraph.refusal(tree, "composerPane", "footer", Collections.emptyList()));
