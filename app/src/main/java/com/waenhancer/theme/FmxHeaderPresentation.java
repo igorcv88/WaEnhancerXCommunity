@@ -12,6 +12,28 @@ public final class FmxHeaderPresentation {
                 && lowerTop >= upperTop && lowerBottom > upperBottom;
     }
 
+    public static float reveal(int visibleLowerHeight, int fullLowerHeight, float lowerAlpha) {
+        if (fullLowerHeight <= 0) return 0f;
+        return Math.max(0f, Math.min(1f, visibleLowerHeight / (float) fullLowerHeight)
+                * Math.min(1f, lowerAlpha));
+    }
+
+    public static int interpolate(int compact, int expanded, float reveal) {
+        return Math.round(compact + (expanded - compact) * reveal);
+    }
+
+    public static int avatarDiameter(int compactDiameter, float compactTextSize,
+                                     float expandedTextSize, int nativeExpandedDiameter) {
+        if (compactDiameter <= 0 || compactTextSize <= 0f || expandedTextSize <= 0f)
+            return nativeExpandedDiameter;
+        return Math.min(nativeExpandedDiameter, Math.max(1,
+                Math.round(compactDiameter * expandedTextSize / compactTextSize)));
+    }
+
+    public static int alignedStart(int padding, int rowStart, int photoStart, int width, int endPadding) {
+        return Math.max(0, Math.min(width - endPadding - 1, padding + photoStart - rowStart));
+    }
+
     public static int sideInset(int width, int preferred) {
         return Math.min(preferred, Math.max(0, (width - 1) / 2));
     }

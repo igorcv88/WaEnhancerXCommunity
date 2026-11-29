@@ -209,7 +209,8 @@ final class ConversationGlassPanes {
         WeakReference<View> paddedUpper = new WeakReference<>(null);
         FmxHeaderPresentation.Padding nativePadding, appliedPadding;
         final Rect upperVisible = new Rect(), lowerVisible = new Rect(), searchVisible = new Rect();
-        final Rect upperBounds = new Rect(), lowerBounds = new Rect();
+        final Rect upperBounds = new Rect(), lowerBounds = new Rect(), compactBounds = new Rect();
+        final FmxHeaderLayout layout = new FmxHeaderLayout();
         final Matrix projection = new Matrix();
         final RectF transformedBounds = new RectF();
         final Rect localClip = new Rect(), mappedClip = new Rect();
@@ -839,22 +840,37 @@ final class ConversationGlassPanes {
             removePane(fmx.pane);
             fmx.pane = newPane(screen, card, list, wallpaperOf(screen));
             fmx.pane.setDecorationOnly(true);
+            fmx.pane.setCoalesceAnimatedGeometry(true);
             card.addView(fmx.pane, 0, new FrameLayout.LayoutParams(0, 0));
         }
         fmx.pane.setSource(list);
         fmx.pane.setUnderlay(wallpaperOf(screen));
         fmx.pane.setVisibility(View.VISIBLE);
         fmx.pane.setSuspended(false);
-        // The pane inherits the container's native alpha. Only carry the extra fade from
-        // the two content blocks, including any intermediate animated wrapper.
-        fmx.pane.setAlpha(Math.min(relativeAlpha(upper, card), relativeAlpha(lower, card)));
+        // The lower row's fade controls its reveal, never the whole surface's opacity.
+        fmx.pane.setAlpha(relativeAlpha(upper, card));
         fmx.upperBounds.union(fmx.lowerBounds);
         Rect bounds = fmx.upperBounds;
         GlassSpec material = host.material(screen.root.get());
         float density = card.getResources().getDisplayMetrics().density;
         int inset = FmxHeaderPresentation.sideInset(bounds.width(), Math.round(PILL_INSET_DP * density));
         float radius = GlassSurfaceCatalog.radiusDp(Surface.CONVERSATION_HEADER) * density;
-        boolean placed = fmx.pane.placeNow(bounds.left + inset, bounds.top, bounds.right - inset, bounds.bottom, radius);
+        int top = bounds.top, bottom = bounds.bottom;
+        GlassPane compact = screen.capsule;
+        if (compact != null && compact.getHeight() > 0) {
+            fmx.transformedBounds.set(0, 0, compact.getWidth(), compact.getHeight());
+            mapFmxRect(compact, card, fmx, fmx.compactBounds);
+            float reveal = FmxHeaderPresentation.reveal(fmx.lowerBounds.height(), lower.getHeight(),
+                    relativeAlpha(lower, card));
+            top = FmxHeaderPresentation.interpolate(fmx.compactBounds.top, top, reveal);
+            // The native clip already moves the endpoint. Interpolate from compact only
+            // while the upper/lower union would otherwise jump by more than the revealed strip.
+            bottom = Math.max(fmx.compactBounds.bottom, Math.min(bottom,
+                    fmx.compactBounds.bottom + Math.round(lower.getHeight() * reveal)
+                            + Math.round(Math.max(0, fmx.lowerBounds.top - fmx.compactBounds.bottom) * reveal)));
+            radius = fmx.compactBounds.height() / 2f + (radius - fmx.compactBounds.height() / 2f) * reveal;
+        }
+        boolean placed = fmx.pane.placeNow(bounds.left + inset, top, bounds.right - inset, bottom, radius);
         boolean live = placed && material != null && fmx.pane.prepareCurrentFrame();
         boolean ownsBacking = placed && material != null && retainFmxBacking(fmx, live);
         if (ownsBacking) {
@@ -912,6 +928,7 @@ final class ConversationGlassPanes {
                 fmx.actionReservation, gap, card.getWidth());
         if (!current.equals(next)) upper.setPaddingRelative(next.start(), next.top(), next.end(), next.bottom());
         fmx.appliedPadding = next;
+        fmx.layout.apply(card, upper, toolbar, back, next.start(), density);
     }
 
     private static FmxHeaderPresentation.Padding readFmxPadding(View upper) {
@@ -920,6 +937,7 @@ final class ConversationGlassPanes {
     }
 
     private static void restoreFmxSpacing(FmxHeader fmx) {
+        fmx.layout.restore();
         View upper = fmx.paddedUpper.get();
         FmxHeaderPresentation.Padding original = fmx.nativePadding;
         if (upper != null && original != null && readFmxPadding(upper).equals(fmx.appliedPadding))
@@ -2985,7 +3003,7 @@ final class ConversationGlassPanes {
     /** Resolved once per name: this runs on every global layout of every window. */
     private static final java.util.Map<String, Integer> IDS = new java.util.HashMap<>();
 
-    private static View findById(View root, String name) {
+    static View findById(View root, String name) {
         int id = idOf(root, name);
         return id == 0 ? null : root.findViewById(id);
     }

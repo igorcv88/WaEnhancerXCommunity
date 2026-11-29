@@ -34,6 +34,12 @@ The expanded panel uses the compact capsule's 6 dp side inset. The upper layout 
 
 Repeat the same slow drag in both directions and hold slightly before the compact switch. Verify the photo and Back have separate bounds, the expanded sides line up with the capsule, and the divider and flat strip stay out of the transition. Include a long contact name and a normal conversation in the device pass.
 
+### Follow-up from the second device video
+
+Preview `1f2446bd` showed discrete changes in the visible header height during a slow drag, an expanded avatar larger relative to its title than in compact mode, and lower rows leading from the window rather than the photo column. The next preview starts the FMX reveal from the compact capsule, follows the progressively clipped lower row, and keeps the whole material from taking on the lower row's fade. Only the FMX pane coalesces animated size and radius captures. It can draw its own recording at the new bounds for up to 32 ms and requests a fresh frame at the end of that interval. New source, wallpaper, theme and session epochs still discard their old recordings.
+
+The expanded avatar uses the measured compact avatar-to-title ratio, up to the native expanded size. The native info label and the first visible action chip align at the avatar's leading edge. Back gets extra space inside its existing hit box. Layout changes are scoped to the native FMX host and restored on detach or disable. Validate the slow drag in both directions, an interrupted drag, horizontal chip scrolling, and a longer title on the signed preview. Physical frame pacing and placement remain open.
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.

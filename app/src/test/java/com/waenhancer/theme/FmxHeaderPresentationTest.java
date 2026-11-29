@@ -63,6 +63,29 @@ public class FmxHeaderPresentationTest {
         assertFalse(FmxHeaderPresentation.holdBacking(false, 100, 261));
     }
 
+    @Test
+    public void progressiveRevealStartsAtCompactAndTracksNativeClipping() {
+        assertEquals(0f, FmxHeaderPresentation.reveal(180, 180, 0f), 0f);
+        assertEquals(0.25f, FmxHeaderPresentation.reveal(90, 180, 0.5f), 0.001f);
+        assertEquals(168, FmxHeaderPresentation.interpolate(168, 467, 0f));
+        assertEquals(318, FmxHeaderPresentation.interpolate(168, 467, 0.5f));
+        assertEquals(467, FmxHeaderPresentation.interpolate(168, 467, 1f));
+    }
+
+    @Test
+    public void avatarKeepsTheCompactTextRatio() {
+        assertEquals(120, FmxHeaderPresentation.avatarDiameter(120, 48f, 48f, 204));
+        assertEquals(126, FmxHeaderPresentation.avatarDiameter(120, 48f, 50.4f, 204));
+        assertEquals(204, FmxHeaderPresentation.avatarDiameter(0, 48f, 48f, 204));
+    }
+
+    @Test
+    public void infoAndFirstChipUseTheSamePhotoColumn() {
+        assertEquals(114, FmxHeaderPresentation.alignedStart(0, 48, 162, 1440, 48));
+        assertEquals(132, FmxHeaderPresentation.alignedStart(0, 30, 162, 1440, 48));
+        assertEquals(132, FmxHeaderPresentation.alignedStart(132, 162, 162, 1440, 48));
+    }
+
     private static boolean expanded(boolean searching, float upperAlpha, float lowerAlpha,
                                     int lowerTop, int lowerBottom, int sharedWidth) {
         return FmxHeaderPresentation.isExpanded(searching, upperAlpha, lowerAlpha,
