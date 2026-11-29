@@ -10,8 +10,10 @@ import android.graphics.Paint;
 import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.drawable.ColorDrawable;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.animation.AnimationUtils;
 import android.view.View;
 import android.view.ViewOutlineProvider;
@@ -57,7 +59,7 @@ public final class GlassPane extends FrameLayout {
         return parent instanceof View ? (View) parent : null;
     };
 
-    private final LiveBackdrop backdrop = new LiveBackdrop();
+    private final LiveBackdrop backdrop = new LiveBackdrop(true);
     private final int[] hostLocation = new int[2];
     private final int[] otherLocation = new int[2];
     private final ViewTreeObserver.OnPreDrawListener preDraw = this::onPreDrawCapture;
@@ -77,6 +79,7 @@ public final class GlassPane extends FrameLayout {
     private List<View> underlay = Collections.emptyList();
     private Supplier<GlassSpec> spec = () -> null;
     private float cornerRadiusPx;
+    private final int themeBackground;
 
 
     private int lastScreenX = Integer.MIN_VALUE, lastScreenY = Integer.MIN_VALUE;
@@ -111,6 +114,10 @@ public final class GlassPane extends FrameLayout {
 
     public GlassPane(Context context) {
         super(context);
+        TypedValue color = new TypedValue();
+        themeBackground = context.getTheme().resolveAttribute(android.R.attr.colorBackground, color, true)
+                && color.type >= TypedValue.TYPE_FIRST_COLOR_INT && color.type <= TypedValue.TYPE_LAST_COLOR_INT
+                && Color.alpha(color.data) == 255 ? color.data : Color.TRANSPARENT;
         setWillNotDraw(false);
         setClipToOutline(true);
         setOutlineProvider(new ViewOutlineProvider() {
@@ -147,7 +154,12 @@ public final class GlassPane extends FrameLayout {
             topWashPaint.setShader(new LinearGradient(0f, 0f, 0f, getHeight(),
                     top, bottom, Shader.TileMode.CLAMP));
         }
-        canvas.drawRect(0, 0, getWidth(), getHeight(), topWashPaint);
+        if (backdrop.ownsPaneMask()) {
+            float radius = radius();
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), radius, radius, topWashPaint);
+        } else {
+            canvas.drawRect(0, 0, getWidth(), getHeight(), topWashPaint);
+        }
     }
 
     /** Whether a complete live recording for the current geometry is ready to present. */
@@ -514,6 +526,7 @@ public final class GlassPane extends FrameLayout {
             }
             boolean exact = optics.exactLiveCapture();
             View captureSource = src;
+            int substrate = optics.oneMate ? captureSubstrate(material) : Color.TRANSPARENT;
             if (GlassProbe.enabled()) {
                 probeWaitReason = null;
                 probeCaptureId++;
@@ -525,13 +538,18 @@ public final class GlassPane extends FrameLayout {
                                 + " recovery=" + recovery.state());
             }
             boolean captured = backdrop.capture(getWidth(), getHeight(), radius(), density, material,
-                    (canvas, padding) -> exact ? paintExact(canvas, captureSource) : paint(canvas, captureSource));
+                    (canvas, padding) -> exact ? paintExact(canvas, captureSource, substrate)
+                            : paint(canvas, captureSource));
+            boolean outlineClip = !backdrop.ownsPaneMask();
+            if (getClipToOutline() != outlineClip) setClipToOutline(outlineClip);
             if (GlassProbe.enabled()) {
                 probeDrawAfterCapture = captured;
                 GlassProbe.event("CAPTURE_RESULT", this,
                         "captureId=" + probeCaptureId + " success=" + captured
                                 + " live=" + hasLiveRecording() + " content=" + captureContent
-                                + " status=" + backdrop.status());
+                                + " paneBoundsPx=" + getLeft() + "," + getTop()
+                            + "," + getRight() + "," + getBottom()
+                            + " outlineClip=" + outlineClip + " status=" + backdrop.status());
             }
             if (captured) {
                 capturedFrame = frame;
@@ -625,16 +643,29 @@ public final class GlassPane extends FrameLayout {
         return drew;
     }
 
+    private int captureSubstrate(GlassSpec material) {
+        if (getRootView().getBackground() instanceof ColorDrawable background
+                && Color.alpha(background.getColor()) == 255) {
+            return background.getColor();
+        }
+        if (themeBackground != Color.TRANSPARENT) return themeBackground;
+        return SemanticTheme.relativeLuminance(material.contentColor) > 0.5d ? Color.BLACK : Color.WHITE;
+    }
+
     /**
      * The underlay, then the source, each placed by its exact transform into this pane:
      * {@code inverse(G_pane) · G_view}, with {@code G} from {@link View#transformMatrixToGlobal}.
      * Rotation, scale and translation of either side, and the source's own scroll, are all
      * honoured; the legacy path handles translation and ancestor scale only (LG-08).
      */
-    private boolean paintExact(RecordingCanvas canvas, View src) {
+    private boolean paintExact(RecordingCanvas canvas, View src, int substrate) {
         paneMatrix.reset();
         transformMatrixToGlobal(paneMatrix);
         if (!paneMatrix.invert(inverse)) return false;
+        // Establish the backing under this safe live replay before the wallpaper, rows or
+        // Gaussian. The capture rectangle can extend beyond the wallpaper view's bounds.
+        // Filling it here prevents transparent texels without placing a tint over the lens.
+        if (substrate != Color.TRANSPARENT) canvas.drawColor(substrate);
         boolean drew = false;
         for (View u : underlay) {
             if (u == null || u.getWidth() <= 0 || u.getHeight() <= 0
@@ -687,7 +718,7 @@ public final class GlassPane extends FrameLayout {
             }
         }
         if (live) {
-            drawTopWash(canvas, material);
+            if (!backdrop.inspectingPaneInput()) drawTopWash(canvas, material);
             return;
         }
         if (!suspended && recovery.state() == SurfaceRecovery.State.LIVE && backdrop.wasDropped()) {

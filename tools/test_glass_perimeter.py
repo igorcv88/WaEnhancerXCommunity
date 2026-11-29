@@ -52,7 +52,7 @@ class PerimeterTest(unittest.TestCase):
             uStrokeW=3.44, uBloom=5.5, uHighlight=.32, uStrokeA=0,
             uContourGain=1.8, uAppChrome=1, uLight1=(-.5, -.5, .71), uLight1I=.8,
             uLight2=(.5, .5, .71), uLight2I=.4, uShadowR=0, uShadowA=0,
-            uFullCover=0, uHue=(1, 1, 1, 0),
+            uFullCover=0, uPaneCoverage=0, uPaneStage=0, uHue=(1, 1, 1, 0),
         )
         vao = self.ctx.vertex_array(program, [])
         tex = self.ctx.texture(SIZE, 4, image.astype("f4").tobytes(), dtype="f4")
@@ -83,6 +83,10 @@ class PerimeterTest(unittest.TestCase):
             for y in range(125, 190, 12):
                 draw.text((154, y), "SYNTHETIC COMPOSER TEST 123456", fill="white")
         rgba = np.asarray(source.convert("RGBA"), dtype="f4") / 255
+        return PerimeterTest.gaussian(rgba, radius)
+
+    @staticmethod
+    def gaussian(rgba, radius):
         if radius == 0:
             return rgba
         reach = round(3 * radius)
@@ -162,6 +166,71 @@ class PerimeterTest(unittest.TestCase):
         out = self.draw(partial, uTint=(0, 0, 0, 0), uHighlight=0)
         np.testing.assert_allclose(out[MARGIN + 2, WIDTH // 2], [.15, .30, .45, .60], atol=.0001)
         np.testing.assert_allclose(out[MARGIN + 22, WIDTH // 2], 0, atol=.0001)
+
+    def test_conversation_corners_never_show_the_sharp_window_inside(self):
+        y, x = np.mgrid[:HEIGHT, :WIDTH].astype(float) + .5
+        w, h, radius = 328, 112, 56
+        qx = abs(x - MARGIN - w / 2) - w / 2 + radius
+        qy = abs(y - MARGIN - h / 2) - h / 2 + radius
+        depth = radius - np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) - np.minimum(np.maximum(qx, qy), 0)
+        core = depth >= 43
+        settings = dict(size=(w, h), radius=radius, uTint=(0, 0, 0, .18))
+        for name, top in [("header top-left", True), ("composer bottom-left", False)]:
+            # Simulate the native text continuing behind the actual curved edge as the list scrolls.
+            # A wallpaper strip missing from the replay yields premultiplied alpha < 1 after blur.
+            terminal = (x < MARGIN + 85) & ((y < MARGIN + 43) if top else (y > MARGIN + h - 43))
+            rim = terminal & (depth >= 0) & (depth <= 2)
+            inner = rim & (depth >= 1)
+            for offset in (-4, 0, 4):
+                with self.subTest(surface=name, offset=offset):
+                    text = Image.new("L", SIZE)
+                    pen = ImageDraw.Draw(text)
+                    for row in (range(42, 105, 9) if top else range(128, 191, 9)):
+                        pen.text((44, row + offset), "HIGH CONTRAST 123456789 " * 3, fill=255)
+                    glyphs = np.asarray(text, dtype="f4") / 255
+                    sharp = np.repeat((.05 + .95 * glyphs)[..., None], 3, axis=-1)
+                    blank = np.full_like(sharp, .05)
+                    strip = y < MARGIN + 33 if top else y > MARGIN + h - 33
+                    alpha = np.where(strip, .3, 1.)[..., None]
+                    raw = np.concatenate([sharp * alpha, alpha], axis=-1)
+                    raw_blank = np.concatenate([blank * alpha, alpha], axis=-1)
+                    blurred = self.gaussian(raw, 13.5)
+                    blurred_blank = self.gaussian(raw_blank, 13.5)
+                    # The two Inspector views sample their input without the lens, tint or lighting.
+                    for image, stage in [(raw, 1), (blurred, 2)]:
+                        view = self.draw(image, uPaneCoverage=1, uPaneStage=stage, **settings)
+                        matte = image[..., :3] + (1. - image[..., 3:]) * [.65, 0., .4]
+                        np.testing.assert_allclose(view[inner, :3], matte[inner], atol=5e-6)
+
+
+                    def composite(pane, window):
+                        return pane[..., :3] + window * (1. - pane[..., 3:])
+
+                    old = composite(self.draw(blurred, **settings), sharp)
+                    old_blank = composite(self.draw(blurred_blank, **settings), blank)
+                    fixed_pane = self.draw(blurred, uPaneCoverage=1, **settings)
+                    fixed_blank = self.draw(blurred_blank, uPaneCoverage=1, **settings)
+                    fixed = composite(fixed_pane, sharp) - composite(fixed_blank, blank)
+                    np.testing.assert_array_equal(fixed_pane[depth >= 0, 3], 1)
+                    self.assertGreater(np.count_nonzero(inner & (glyphs > .4)), 3)
+                    old_high = np.abs(np.diff(old - old_blank, n=2, axis=1))
+                    fixed_high = np.abs(np.diff(fixed, n=2, axis=1))
+                    # Restrict finite differences to taps inside the pane; raw pixels outside
+                    # the rounded boundary must not count as leaking into it.
+                    inside = depth >= 0
+                    valid = inside[:, :-2] & inside[:, 1:-1] & inside[:, 2:]
+                    edge_taps = valid & rim[:, 1:-1]
+                    inner_taps = valid & inner[:, 1:-1]
+                    self.assertGreater(old_high[inner_taps].max(), .12)
+                    self.assertLess(fixed_high[edge_taps].max(), fixed_high[core[:, 1:-1]].max() + .004)
+
+                    # Clearing the padded recording to the window backing preserves the
+                    # original refraction when the renderer supplies fully opaque coverage.
+                    backed = np.concatenate([raw[..., :3] + .05 * (1. - alpha), np.ones_like(alpha)], axis=-1)
+                    stable_input = self.gaussian(backed, 13.5)
+                    stable = self.draw(stable_input, uPaneCoverage=1, **settings)
+                    control = self.draw(stable_input, **settings)
+                    np.testing.assert_array_equal(stable[depth >= .5], control[depth >= .5])
 
     def baseline_shader(self):
         baseline = os.environ.get("GLASS_BASELINE_REF")

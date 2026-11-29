@@ -8,6 +8,8 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 - OneMate records padded inputs with exact placement, preserves blur and tint, and applies a bounded refraction band plus local incident lighting. Coverage recovery uses only the same blurred source. The approved navigation body and selected capsule use their existing optical profiles.
 - [Audit and physical checks](docs/GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
 
+- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The signed follow-up needs the two-corner physical retest. See the [three-stage audit and Inspector instructions](docs/GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
+
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.

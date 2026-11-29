@@ -65,6 +65,8 @@ public final class KyantLens {
             + "uniform float uStrokeA;\n"
             + "uniform float uContourGain;\n"
             + "uniform float uAppChrome;\n"
+            + "uniform float uPaneCoverage;\n"
+            + "uniform float uPaneStage;\n"
             + "uniform float3 uLight1;\n"
             + "uniform float uLight1I;\n"
             + "uniform float3 uLight2;\n"
@@ -123,9 +125,18 @@ public final class KyantLens {
             + "    float r = min(uRadius, min(hs.x, hs.y));\n"
             + "    float sd = sdRR(p, hs, r);\n"
             + "    float cov = clamp(0.5 - sd, 0.0, 1.0);\n"
+            // Coverage is complete at pixel centers inside the conversation pane. The
+            // subpixel feather stays on the outside and ends at the existing outer limit.
+            + "    if (uPaneCoverage > 0.5) cov = 1.0 - clamp(2.0 * sd, 0.0, 1.0);\n"
             + "    if (cov <= 0.0 && uFullCover < 0.5) return half4(0.0);\n"
             + "    float outside = (uFullCover > 0.5 && sd > 0.0) ? 1.0 : 0.0;\n"
             + "    if (uFullCover > 0.5) cov = 1.0;\n"
+            // Developer-only input display. Use a magenta matte to reveal holes in the
+            // selected input without showing sharp window content through them.
+            + "    if (uPaneStage > 0.5) {\n"
+            + "        float4 stage = float4(content.eval(coord));\n"
+            + "        return half4(float4(stage.rgb + (1.0 - stage.a) * float3(0.65, 0.0, 0.4), 1.0) * cov);\n"
+            + "    }\n"
             + "\n"
             + "    float4 col;\n"
             + "    float depth = max(-sd, 0.0);\n"
@@ -172,6 +183,10 @@ public final class KyantLens {
             + "        col = float4(content.eval(coord));\n"
             + "    }\n"
             + "\n"
+            // A captured conversation is a replacement for the window pixels beneath the
+            // pane. Resolve the filtered premultiplied colour before applying the material.
+            // Passing residual source alpha to SRC_OVER would restore the live sharp scene.
+            + "    if (uPaneCoverage > 0.5) col = float4(col.rgb / max(col.a, 0.0001), 1.0);\n"
             // Retain the live refracted colour for the bevel reflection, before the wash.
             + "    float3 transmitted = clamp(col.rgb / max(col.a, 0.0001), 0.0, 1.0);\n"
             // Bubble Colors (owner choice 2026-11-03, picked on renders of the owner's own colours):
@@ -284,6 +299,8 @@ public final class KyantLens {
         float strokeWidth, bloom, highlight, strokeAlpha;
         float contourGain = 1f;
         float appChrome;
+        float paneCoverage;
+        float paneStage;
         float l1x, l1y, l1z, l1i, l2x, l2y, l2z, l2i;
         float shadowRadius, shadowAlpha;
         float saturation, blurRadius;
@@ -298,7 +315,7 @@ public final class KyantLens {
                     + ":" + l1x + ":" + l1y + ":" + l1z + ":" + l1i + ":" + l2x + ":" + l2y
                     + ":" + l2z + ":" + l2i + ":" + shadowRadius + ":" + shadowAlpha
                     + ":" + saturation + ":" + blurRadius + ":" + contourGain + ":" + appChrome
-                    + ":" + fullCover + ":" + filterR + ":" + filterG + ":" + filterB + ":" + hueAmount;
+                    + ":" + paneCoverage + ":" + paneStage + ":" + fullCover + ":" + filterR + ":" + filterG + ":" + filterB + ":" + hueAmount;
         }
     }
 
@@ -660,6 +677,8 @@ public final class KyantLens {
         shader.setFloatUniform("uStrokeA", params.strokeAlpha);
         shader.setFloatUniform("uContourGain", params.contourGain);
         shader.setFloatUniform("uAppChrome", params.appChrome);
+        shader.setFloatUniform("uPaneCoverage", params.paneCoverage);
+        shader.setFloatUniform("uPaneStage", params.paneStage);
         shader.setFloatUniform("uLight1", params.l1x, params.l1y, params.l1z);
         shader.setFloatUniform("uLight1I", params.l1i);
         shader.setFloatUniform("uLight2", params.l2x, params.l2y, params.l2z);

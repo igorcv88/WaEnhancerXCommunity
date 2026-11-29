@@ -22,6 +22,38 @@ Audit base: WaEnhancerXCommunity `b0a04ae2`, with FMX PR #179 at `6172f43e` chec
 - The old app warp could lower layer coverage when it crossed a partially covered source, allowing sharp on-screen content underneath the pane to show through. The new warp adds only the missing coverage available from the unshifted sample of the same blurred input. It leaves transparent source regions transparent and leaves the exposed pixels outside the final silhouette alone. Top wash, tint, Gaussian radius and foreground remain as configured.
 - The submitted recording establishes that the header transmits background colour and that sharp detail is present near the composer edge. At the lower edge some visible text is adjacent to the silhouette. The video does not expose alpha, the source viewport or which exact pixels are inside the live pane. The exact contributor to the reported in-surface leak on the device remains to be confirmed. An Inspector sample paired with a synthetic high-contrast edge recording can resolve that distinction.
 
+## P0 follow-up after the S25 Ultra screenshots
+
+The top-left header and bottom-left composer show readable glyph detail inside the perceived edge. Both use the conversation `GlassPane` route. Audit of its three stages on the PR #180 control `6e46dcb9`:
+
+| Stage | Header and composer | Finding |
+| --- | --- | --- |
+| Raw capture | Same exact-transform 1:1 recording. The header takes the verified list source, and the composer takes the footer's list host. Both draw the wallpaper underlay when available. | Allocated padded bounds establish sampling space, but transparent areas of the wallpaper or uncaptured window backing can leave that space partly transparent. |
+| Lens input | The OneMate chain hands the AGSL shader a premultiplied Gaussian result. There is no unfiltered child or BlurView on this path. | The Gaussian filters alpha along with RGB. An input hole can therefore survive as a broad area of partial alpha despite adequate bounds. The still images do not measure HWUI's intermediate pixels. |
+| Final | Old coverage recovery took only the greater of two blurred sample alphas, then applied material tint, the shader's shape coverage and another rounded view outline. The pane blended over the original window. | With a partly transparent input, SRC_OVER brings back a sharp copy of the original row even 1–2 px **inside** the shape. The regression reproduces that step with a blurred translucent input over a sharp window. The duplicate outline also clips the output at the edge. Classic could previously be selected silently after a OneMate shader rejection and has an intentionally sharper rim. |
+
+The conversation capture now establishes an opaque backing before drawing the verified wallpaper and message list. It takes the opaque decor colour if available, then the native theme background, then the theme's light/dark polarity. The backing never publishes on its own. The lens normalizes premultiplied filtered colour and emits full coverage at pixel centers inside the rounded contour, with feathering in the outer half-pixel. The shader is the only clipping mask on this route, and the header wash uses the same rounded geometry. OneMate-unavailable conversation panes use unavailable/recovery state instead of silently switching to the Classic sharp edge. An explicit Classic selection continues to use its own renderer.
+
+The primary tested failure is final composition leaking the original scene through residual alpha. Actual S25 Ultra blur truncation and the relative contribution of native clipping remain observable in the stage views below. The Gaussian radius, warp map, band and contour lighting stay as in the approved preview. The synthetic A/B verifies exact production colour from 0.5 px inside when the blurred input already covers the surface.
+
+### Inspect the three stages on device
+
+Enable Element Inspector for the test chat. Capture a stationary header or composer with repeated synthetic text across the failing corner. The following commands select a temporary pane input view. Re-enter the test chat or scroll after each command, since the view updates at the next capture.
+
+```sh
+# Raw capture (no Gaussian)
+adb shell setprop log.tag.WAEXPaneRaw VERBOSE
+
+# Blurred input at the same bounds (no warp or tint)
+adb shell setprop log.tag.WAEXPaneRaw INFO
+adb shell setprop log.tag.WAEXPaneBlur VERBOSE
+
+# Normal final composition
+adb shell setprop log.tag.WAEXPaneBlur INFO
+```
+
+Input views display any residual input alpha against a magenta matte so the original sharp window cannot appear through the diagnostic itself. Capture ordinary screenshots manually in the synthetic test chat. `CAPTURE_RESULT` reports pane bounds in parent space plus recording bounds, nominal Gaussian output bounds, lens origin, padding, backend, stage and outline state. In final mode the expected markers are `shaderStatus=onemate`, `paneStage=FINAL`, `outlineClip=false`, `mask=rounded-sdf-only` and `sourceOver=opaque-inside`. If the raw-input text is sharp, its blurred-input counterpart is smooth, and final output still contains sharp text inside the measured shape, retain all three frames and the capture metadata to identify a layer outside this pane's shader path.
+
 ## Offline verification
 
 From the repository root with NumPy, Pillow, ModernGL and EGL available:
