@@ -176,10 +176,11 @@ public class MediaQuality extends Feature {
 
                             }
                         }
-                        if (prefs.getBoolean("video_maxfps", false)) {
-                            var frameRateField = mediaTranscodeParams.get("frameRate");
-                            frameRateField.setInt(resizeVideo, 60);
-                        }
+                        // Preserve the host's frame-rate and bitrate. The positional DexKit
+                        // map is not proof of field identity: on WhatsApp 2.26.46.82,
+                        // enabling the old 60-fps override can request a 60 bps video
+                        // encoder during trim/transcode. Never write an unverified FPS
+                        // field. Reintroduce the override only with semantic validation.
                     }
                 });
                 registeredHooks += video.size();
