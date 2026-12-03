@@ -113,10 +113,22 @@ public class MediaQuality extends Feature {
 
 
                 video.hook(videoMethod, new XC_MethodHook() {
+                    private final java.util.Set<VerifiedVideoFrameRate.Outcome> reportedFps =
+                            java.util.Collections.synchronizedSet(java.util.EnumSet.noneOf(
+                                    VerifiedVideoFrameRate.Outcome.class));
 
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                        if (param.hasThrowable()) return;
                         var resizeVideo = param.getResult();
+                        if (resizeVideo == null) return;
+                        if (prefs.getBoolean("video_maxfps", false)) {
+                            var outcome = VerifiedVideoFrameRate.apply(resizeVideo,
+                                    param.args.length == 0 ? null : param.args[0]);
+                            if (reportedFps.add(outcome)) {
+                                XposedBridge.log("[WAEX] MediaQuality FPS override: " + outcome);
+                            }
+                        }
                         boolean isHighResolution;
                         boolean isEnum = false;
                         var enumObj = ReflectionUtils.getArg(param.args, Enum.class, 0);
@@ -176,11 +188,6 @@ public class MediaQuality extends Feature {
 
                             }
                         }
-                        // Preserve the host's frame-rate and bitrate. The positional DexKit
-                        // map is not proof of field identity: on WhatsApp 2.26.46.82,
-                        // enabling the old 60-fps override can request a 60 bps video
-                        // encoder during trim/transcode. Never write an unverified FPS
-                        // field. Reintroduce the override only with semantic validation.
                     }
                 });
                 registeredHooks += video.size();
