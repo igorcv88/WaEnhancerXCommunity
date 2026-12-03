@@ -19,4 +19,13 @@ public class VerifiedVideoFrameRateTest {
         assertEquals(60, VerifiedVideoFrameRate.targetFps(-1));
         assertEquals(60, VerifiedVideoFrameRate.targetFps(241));
     }
+    @Test public void selectedEncoderDeterminesSupportedRate() {
+        // The unrelated 60-fps encoder must never influence a selected 30-fps codec.
+        assertEquals(30, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> fps <= 30));
+        assertEquals(60, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> fps <= 60));
+        assertEquals(50, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> fps <= 50));
+        assertEquals(24, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> fps <= 24));
+        assertEquals(0, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> false));
+        assertEquals(24, VerifiedVideoFrameRate.selectSupportedRate(24, fps -> fps <= 60));
+    }
 }
