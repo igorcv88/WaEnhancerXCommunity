@@ -1,15 +1,16 @@
 package com.waenhancer.xposed.features.media;
 
 import android.content.Context;
-import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
+import android.media.MediaCodec;
+import android.media.MediaFormat;
 import com.waenhancer.xposed.core.HookTransaction;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.security.MessageDigest;
-import java.util.Locale;
+import java.util.ArrayDeque;
+import java.util.function.IntPredicate;
 import java.util.zip.ZipFile;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -89,9 +90,6 @@ final class VerifiedVideoFrameRate {
         Field mainHigh = field(params, "A04", int.class);
         Field width = field(params, "A0C", int.class);
         Field height = field(params, "A0A", int.class);
-        Field profile = field(params, "A0L", Class.forName("X.Rkt", false, loader));
-        Field profileCodec = field(profile.getType(), "A03", Class.forName("X.QgU", false, loader));
-        Field codecMime = field(profileCodec.getType(), "value", String.class);
         // Rhf.A00 serializes RkB.A03 to the source's "fps" metadata key.
         Field sourceFps = field(metadata, "A03", int.class);
 
@@ -128,13 +126,77 @@ final class VerifiedVideoFrameRate {
         // before preparation, never hook all MediaCodec calls (calls/camera unaffected).
         Class<?> qju = Class.forName("X.Qju", false, loader);
         Class<?> rno = Class.forName("X.RNO", false, loader);
+        // Both hardware preparation paths synchronously invoke Rud.A02 after
+        // obtaining the actual codec (RZq.A01), before configuring it.
+        Class<?> rud = Class.forName("X.Rud", false, loader);
+        Class<?> rzq = Class.forName("X.RZq", false, loader);
+        Class<?> rb8 = Class.forName("X.Rb8", false, loader);
+        Class<?> qex = Class.forName("X.Qex", false, loader);
+        Field selectedCodec = field(rzq, "A01", MediaCodec.class);
+        Method configure = rud.getDeclaredMethod("A02", MediaFormat.class, rzq, qex, rb8, rud);
+        if (configure.getReturnType() != Class.forName("X.Rag", false, loader)) {
+            throw new NoSuchMethodException("Rud.A02");
+        }
+        ThreadLocal<ArrayDeque<HardwareScope>> active = new ThreadLocal<>();
         var logged = new java.util.HashSet<String>();
+        tx.hook(configure, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                var stack = active.get();
+                if (stack == null || stack.isEmpty()) return;
+                HardwareScope scope = stack.peek();
+                if (scope.params() == null || !(param.args[0] instanceof MediaFormat format)) return;
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                if (mime == null || !mime.startsWith("video/")) return;
+                int target = scope.target();
+                if (target <= 30) return;
+                MediaCodec codec = (MediaCodec) selectedCodec.get(param.args[1]);
+                int w = format.getInteger(MediaFormat.KEY_WIDTH);
+                int h = format.getInteger(MediaFormat.KEY_HEIGHT);
+                int chosen = 0;
+                try {
+                    var info = codec.getCodecInfo();
+                    if (info.isEncoder()) {
+                        var caps = info.getCapabilitiesForType(mime).getVideoCapabilities();
+                        if (caps != null) {
+                            chosen = selectSupportedRate(target,
+                                    rate -> caps.areSizeAndRateSupported(w, h, rate));
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    // Capability lookup failed: do not force a high frame rate.
+                }
+                // No verified candidate: restore the conservative native-rate
+                // ceiling and let the host own configure/error cleanup.
+                boolean verified = chosen > 0;
+                if (!verified) chosen = Math.min(target, 30);
+                // Keep encoder MediaFormat and host pacing/render parameters in sync.
+                fps.setInt(scope.params(), chosen);
+                format.setInteger(MediaFormat.KEY_FRAME_RATE, chosen);
+                String log = "selected codec=" + (codec == null ? "unknown" : codec.getName())
+                        + " size=" + w + "x" + h + " requested=" + target
+                        + " applied=" + chosen + " verified=" + verified;
+                synchronized (logged) {
+                    if (logged.size() < 32 && logged.add(log)) {
+                        XposedBridge.log("[WAEX] MediaQuality FPS " + log);
+                    }
+                }
+            }
+        });
         for (String name : new String[]{"X.SKU", "X.SKW", "X.SKq", "X.SKr"}) {
             Method prepare = Class.forName(name, false, loader).getDeclaredMethod(
                     "Cwu", Context.class, metadata, params, qju, rno);
             if (prepare.getReturnType() != void.class) throw new NoSuchMethodException(name);
+            boolean hardware = name.equals("X.SKU") || name.equals("X.SKW");
             tx.hook(prepare, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                    if (hardware) {
+                        var stack = active.get();
+                        if (stack == null) {
+                            stack = new ArrayDeque<>();
+                            active.set(stack);
+                        }
+                        stack.push(new HardwareScope(null, 0));
+                    }
                     Object input = param.args[1];
                     Object result = param.args[2];
                     if (input == null || result == null) return;
@@ -144,17 +206,12 @@ final class VerifiedVideoFrameRate {
                     int oldBaseline = baseline.getInt(result);
                     int oldMain = mainHigh.getInt(result);
                     int w = width.getInt(result), h = height.getInt(result);
-                    Object p = profile.get(result);
-                    Object codec = p == null ? null : profileCodec.get(p);
-                    String mime = codec == null ? null : (String) codecMime.get(codec);
-                    // Hardware encoders: don't request a frame rate unsupported
-                    // for the actual output size/codec. Software paths keep the
-                    // source-aware target and the host's native bitrate.
-                    if ((name.equals("X.SKU") || name.equals("X.SKW"))
-                            && target > 30 && !supported(mime, w, h, target)) {
-                        target = Math.min(target, 30);
-                    }
                     fps.setInt(result, target);
+                    if (hardware) {
+                        var stack = active.get();
+                        stack.pop();
+                        stack.push(new HardwareScope(result, target));
+                    }
                     String log = "source=" + src + " before=" + oldFps
                             + " target=" + target + " size=" + w + "x" + h
                             + " baseline=" + oldBaseline + " mainHigh=" + oldMain;
@@ -164,24 +221,27 @@ final class VerifiedVideoFrameRate {
                         }
                     }
                 }
+
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!hardware) return;
+                    var stack = active.get();
+                    if (stack == null) return;
+                    if (!stack.isEmpty()) stack.pop();
+                    if (stack.isEmpty()) active.remove();
+                }
             });
         }
     }
 
-    private static boolean supported(String mime, int w, int h, int fps) {
-        if (mime == null || w <= 0 || h <= 0) return false;
-        try {
-            for (MediaCodecInfo codec : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-                if (!codec.isEncoder()) continue;
-                for (String type : codec.getSupportedTypes()) {
-                    if (!type.equalsIgnoreCase(mime)) continue;
-                    try {
-                        var caps = codec.getCapabilitiesForType(type).getVideoCapabilities();
-                        if (caps != null && caps.areSizeAndRateSupported(w, h, fps)) return true;
-                    } catch (RuntimeException ignored) {}
-                }
-            }
-        } catch (RuntimeException ignored) {}
-        return false;
+    private record HardwareScope(Object params, int target) {}
+
+    /** Check only the selected encoder; retain native cleanup on no match. */
+    static int selectSupportedRate(int target, IntPredicate supports) {
+        if (target <= 0) return 0;
+        if (supports.test(target)) return target;
+        for (int rate : new int[]{50, 48, 30, 25, 24, 20, 15}) {
+            if (rate < target && supports.test(rate)) return rate;
+        }
+        return 0;
     }
 }
