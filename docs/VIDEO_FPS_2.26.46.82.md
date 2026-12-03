@@ -20,7 +20,11 @@ Offline DEX audit of the exact supplied APK:
 
 ## Proposed behavior
 
-Retain the existing preference in both settings surfaces. Gate the audited profile by both DEX hashes. Raise the relevant FPS target/cap in ProcessVideoQuality and correct the actual frame-rate parameter; reconcile with source FPS at the VideoLite encoder boundary. Hardware paths additionally check size/rate capabilities. Known inputs below 60 fps keep their original rate; known inputs above 60 are capped at 60. Unknown metadata requests 60, without any claim of interpolation or actual frame count. No global MediaCodec hook and no FPS-related writes to bitrate fields. Unknown DEX profiles retain native behavior, with a diagnostic warning.
+Retain the existing preference in both settings surfaces. Gate the audited profile by both DEX hashes. Raise the relevant FPS target/cap in ProcessVideoQuality and correct the actual frame-rate parameter; reconcile with source FPS at the VideoLite encoder boundary. Hardware paths check the actual selected codec, not a MIME-wide codec list. Known inputs below 60 fps keep their original rate; known inputs above 60 are capped at 60. Unknown metadata requests 60, without any claim of interpolation or actual frame count. No global MediaCodec hook and no FPS-related writes to bitrate fields. Unknown DEX profiles retain native behavior, with a diagnostic warning.
+
+## Selected-encoder review fix
+
+Both hardware Cwu implementations call Rud.A02(MediaFormat, RZq, Qex, Rb8, Rud) synchronously, either directly (SKW) or through Rud.A07 (SKU/SKW). RZq.A01 holds the allocated MediaCodec. Rud.A02 calls configure at DEX offset 0x001a. A scoped, thread-local hook checks that instance's capabilities for the actual MediaFormat size/MIME before configure and synchronizes both the FPS field in RlA and MediaFormat. A lower verified rate is chosen if needed; an unavailable capability query falls back conservatively to at most 30 FPS and lets native configure/error handling proceed. Software and unrelated codec paths are unchanged. Logs distinguish verified capability from conservative fallback.
 
 ## Physical acceptance (required before merge)
 
