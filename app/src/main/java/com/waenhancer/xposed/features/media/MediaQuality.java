@@ -113,10 +113,11 @@ public class MediaQuality extends Feature {
 
 
                 video.hook(videoMethod, new XC_MethodHook() {
-
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                        if (param.hasThrowable()) return;
                         var resizeVideo = param.getResult();
+                        if (resizeVideo == null) return;
                         boolean isHighResolution;
                         boolean isEnum = false;
                         var enumObj = ReflectionUtils.getArg(param.args, Enum.class, 0);
@@ -176,12 +177,24 @@ public class MediaQuality extends Feature {
 
                             }
                         }
-                        if (prefs.getBoolean("video_maxfps", false)) {
-                            var frameRateField = mediaTranscodeParams.get("frameRate");
-                            frameRateField.setInt(resizeVideo, 60);
-                        }
                     }
                 });
+                if (prefs.getBoolean("video_maxfps", false)) {
+                    HookTransaction fpsHooks = new HookTransaction();
+                    try {
+                        VerifiedVideoFrameRate.install(fpsHooks, classLoader,
+                                com.waenhancer.xposed.utils.Utils.getApplication()
+                                        .getApplicationInfo().sourceDir,
+                                ProcessVideoQualityClass, videoMethod);
+                        video.adopt(fpsHooks);
+                        XposedBridge.log("[WAEX] MediaQuality verified FPS profile installed");
+                    } catch (Throwable failure) {
+                        fpsHooks.rollback();
+                        diagnosticDegraded();
+                        XposedBridge.log("[WAEX] MediaQuality FPS profile unavailable: "
+                                + failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                    }
+                }
                 registeredHooks += video.size();
                 video.commit();
             } catch (Throwable failure) {
