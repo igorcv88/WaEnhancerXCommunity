@@ -50,6 +50,7 @@ app/src/main/java/com/waenhancer/utils/WppTabChecker.java
 # Screenshots and capture material from real devices can contain contact names,
 # photos, message text, and other personal data. Keep them local and never commit them.
 demo/
+Handoff/
 /Screenshot (*.jpg
 /Screenshot (*.png
 screenshots*

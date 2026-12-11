@@ -2,6 +2,31 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Media viewer redesign & View Once thumbnail integration (2026-12-11)
+
+- Viewer polish on the same branch and PR #185: the before/after menu references in the ignored `Handoff/` folder show an edge-flush black popup in Community and an inset charcoal surface in WhatsApp. The viewer theme now styles the existing anchored platform menu with rounded corners, exterior inset and row padding. Trash and restore keep their existing handlers for both photos and videos.
+- The scrubber keeps the platform `SeekBar` and its seek listeners. Both drawable layers now have explicit centered 2 dp bounds, with green played progress, a translucent neutral remainder and a 9 dp circular thumb. Playback, timestamps, speed, video sizing and transitions follow their existing paths.
+- Physical acceptance: compare the track at zero, mid-video and completion, drag it while playing and paused, toggle controls, and open the overflow on both media types. Check edge spacing, ripple, accessibility focus, and trash/restore.
+- Full local Windows test attempt ran 928 tests with 24 failures in restore, bubble/theme, capture and optical tests outside the viewer changes. The offline lint attempt could not resolve AndroidX instrumentation or AGP lint dependencies. PR CI runs the full checks on Linux and can issue the official signed preview after its test gate passes.
+- Final `:app:assembleWhatsappDebug` passed together with all 5 `ViewerPresentationAndDurationTest` cases. `aapt2` confirmed the packaged viewer popup style and `apksigner` verified the local debug signature. The APK is at `app/build/outputs/apk/whatsapp/debug/WaEnhancerCommunity-v1.8.0-alpha1_debug.apk` (SHA-256 `4C0409D44682565430BE127DCAB7BA23BE72201E6080467FD529A2B4CEE619AD`). Device acceptance remains pending.
+
+- Branch `feat/media-viewer-redesign`, PR #185 targeting `master` (synced with `master@13d3bbf8` after PR #184 merged). Preserves all PR #184 changes intact; does not modify conversation bubble replacement.
+- `.gitignore`: added `Handoff/` so local visual reference screenshots are never committed or pushed.
+- Technology choice (video player): evaluated AndroidX Media3/ExoPlayer vs Android platform `MediaPlayer` + custom `AspectFitTextureView`. Selected `MediaPlayer` + `AspectFitTextureView` to avoid adding ~2 MB of new dependencies/offline Maven risk while supporting private `ParcelFileDescriptor` streaming (zero temporary public copies), native `PlaybackParams` speed control (`1.0x`/`1.5x`/`2.0x`/`0.5x`), exact proportional viewport fitting for low-res and high-res videos, and zero `SurfaceView` Z-order artifacts behind overlaid controls.
+- Changes:
+  - `LibrarySchema` (v5): non-destructive `ALTER TABLE blobs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`.
+  - `LibraryItem`, `MediaLibrary`, `LibraryBackup`, `AndroidDecodeProbe`, `MediaLibraryProvider`: extract and persist video duration on import (`DecodeProbe.durationMs`), expose `updateBlobDuration()` for lazy backfill of pre-existing videos, round-trip `durationMs` in backups, and include `durations[]` in `MediaLibraryProvider.listChat()`.
+  - `ViewerPresentation` (pure Java, JVM-tested): `fitSize()`, `formatThumbDuration()` (`0:05`, `0:25`, `1:32`, `1:02:15`), `formatPlayerTime()` (`00:03`, `00:13`), `nextPlaybackSpeed()` / `formatSpeed()`, and `senderLabel()` ("You"/"Você" for own messages, contact display name, or clean phone fallback without raw JIDs).
+  - `ViewOnceGalleryTab` & `LibraryGridAdapter`: replaced `"▶"` / centered play icon with WhatsApp-native bottom-left white vector video-camera glyph + formatted duration over a subtle bottom gradient scrim, with lazy cached duration backfill and recycle-safe binding; `ViewOnceGalleryTab` now passes the resolved contact name when opening the viewer.
+  - `GalleryExportHelper`: shared authorized "Save to gallery" export used by both `MediaLibraryActivity` and `LibraryViewerActivity` (reusing `GallerySaver` and `GalleryAlbums`).
+  - `LibraryViewerActivity`, `Theme.WaEnhancer.MediaViewer`, 6 vector drawables (`ic_viewer_*`), EN + pt-BR strings: full-screen black edge-to-edge viewer with translucent top bar (back, sender name, original date/time + collection counter, Save to gallery, overflow menu), overlaid caption below media (preserving newlines/Unicode/scrolling), centered 64dp circular play/pause/replay button, WhatsApp-green (`#25D366`) interactive scrubber with elapsed/total timestamps and `1.0x` playback speed control, coordinated single-tap immersive toggle with system bars + 3s auto-hide during playback, preserved pinch/double-tap zoom & horizontal swipe, proper `MediaPlayer` lifecycle/release, and short scale+alpha enter/exit transitions without intermediate gallery flash.
+  - `tools/compatibility/dependencies.json`: updated via `inventory.py --update`.
+- PR #185 review follow-up (both P2 Codex findings verified and fixed):
+  - `LibraryViewerActivity`: restored `AudioManager` audio-focus handling (`AUDIOFOCUS_GAIN` via `AudioFocusRequest` on API 26+ with legacy fallback, pausing on `AUDIOFOCUS_LOSS`/`AUDIOFOCUS_LOSS_TRANSIENT`, ducking on `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`, abandoning on pause/completion/release).
+  - `ViewerPresentation.senderLabel()`: distinguishes group chats (`@g.us`) from direct chats so group items resolve the sending participant from `senderJid` instead of reusing the group's `chatTitle` (matching owner preference and WhatsApp's native convention).
+- Pending physical validation:
+  - Low-res & high-res vertical/horizontal/square video scaling, orientation changes, scrubber seeking, playback speed (`1.0x`–`2.0x`/`0.5x`), auto-hide & single-tap immersive toggle, zoom & swipe, open/close transitions from chat bubble / View Once tab / library grid, sender names, captions, Save to gallery, and View Once tab video thumbnail durations under fast scrolling.
+
 ## View-once bubble metadata & presentation (2026-12-11)
 
 - Branch `fix/view-once-bubble-metadata` from `master@2927ea3f2faae434d032ace14e1c9f0f2f202545`.

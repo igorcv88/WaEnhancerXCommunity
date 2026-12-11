@@ -19,7 +19,7 @@ import java.util.Map;
  * {@link LibraryException.Code#SCHEMA_TOO_NEW} so that a newer build can still read it.</p>
  */
 public final class LibrarySchema {
-    public static final int CURRENT_VERSION = 4;
+    public static final int CURRENT_VERSION = 5;
 
     static final String[] TABLES = { "accounts", "blobs", "items", "meta", "chat_aliases" };
 
@@ -121,6 +121,18 @@ public final class LibrarySchema {
                 sql.exec("INSERT OR IGNORE INTO chat_aliases (account_id, jid, alias, learned_at) "
                         + "SELECT account_id, chat_alt_jid, chat_jid, imported_at FROM items "
                         + "WHERE chat_alt_jid IS NOT NULL AND chat_alt_jid != chat_jid");
+            }
+        });
+        steps.add(new Step() {
+            @Override
+            public int version() {
+                return 5;
+            }
+
+            /** Persists video duration per content-addressed blob for gallery thumbnails. */
+            @Override
+            public void apply(Sql sql) {
+                sql.exec("ALTER TABLE blobs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0");
             }
         });
         return steps;

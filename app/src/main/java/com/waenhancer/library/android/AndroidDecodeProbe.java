@@ -35,4 +35,22 @@ public final class AndroidDecodeProbe implements MediaLibrary.DecodeProbe {
             }
         }
     }
+
+    @Override
+    public long durationMs(File file, String mimeType) {
+        if (file == null || mimeType == null || !mimeType.startsWith("video/")) return 0L;
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getPath());
+            String duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return duration != null ? Math.max(0L, Long.parseLong(duration)) : 0L;
+        } catch (RuntimeException ignored) {
+            return 0L;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
 }

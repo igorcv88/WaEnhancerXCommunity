@@ -28,6 +28,7 @@ import android.widget.TextView;
 import com.waenhancer.R;
 import com.waenhancer.library.core.ChatJids;
 import com.waenhancer.library.core.InlineBinder;
+import com.waenhancer.library.core.ViewerPresentation;
 import com.waenhancer.xposed.core.WppCore;
 import com.waenhancer.xposed.utils.Utils;
 
@@ -57,6 +58,8 @@ final class ViewOnceGalleryTab {
             return value.getByteCount();
         }
     };
+    /** Cached video durations (ms) keyed by thumbnail key, populated from catalog or lazy probe. */
+    private static final LruCache<String, Long> DURATIONS = new LruCache<>(512);
 
     private ViewOnceGalleryTab() { }
 
@@ -157,11 +160,13 @@ final class ViewOnceGalleryTab {
         final InlineBinder.Ref ref;
         final InlineBinder.Answer answer;
         final boolean video;
+        final long durationMs;
 
-        Entry(InlineBinder.Ref ref, InlineBinder.Answer answer, boolean video) {
+        Entry(InlineBinder.Ref ref, InlineBinder.Answer answer, boolean video, long durationMs) {
             this.ref = ref;
             this.answer = answer;
             this.video = video;
+            this.durationMs = Math.max(0L, durationMs);
         }
     }
 
@@ -181,11 +186,14 @@ final class ViewOnceGalleryTab {
         ArrayList<String> uuids = result.getStringArrayList("uuids");
         ArrayList<String> hashes = result.getStringArrayList("sha256");
         ArrayList<String> kinds = result.getStringArrayList("kinds");
+        long[] durations = result.getLongArray("durations");
         if (uuids == null || hashes == null || kinds == null || uuids.size() != hashes.size()) return null;
         List<Entry> entries = new ArrayList<>();
         InlineBinder.Ref ref = new InlineBinder.Ref(context.getPackageName(), own, chat, alt, "tab", false);
         for (int i = 0; i < uuids.size(); i++) {
-            entries.add(new Entry(ref, new InlineBinder.Answer(uuids.get(i), hashes.get(i)), "video".equals(kinds.get(i))));
+            long durationMs = durations != null && i < durations.length ? durations[i] : 0L;
+            entries.add(new Entry(ref, new InlineBinder.Answer(uuids.get(i), hashes.get(i)),
+                    "video".equals(kinds.get(i)), durationMs));
         }
         return entries;
     }
@@ -219,8 +227,14 @@ final class ViewOnceGalleryTab {
         grid.setBackgroundColor(resolveBackground(content));
         grid.setVisibility(View.GONE);
         grid.setAdapter(new Adapter(activity, entries));
-        grid.setOnItemClickListener((parent, view, position, id) -> MediaLibraryHook.WORKER.execute(() ->
-                MediaLibraryHook.openGallery(activity, chat, alt, null, entries.get(position).answer.uuid)));
+        grid.setOnItemClickListener((parent, view, position, id) -> MediaLibraryHook.WORKER.execute(() -> {
+            String title = null;
+            try {
+                title = WppCore.getContactName(new com.waenhancer.xposed.core.components.FMessageWpp.UserJid(chat));
+            } catch (Throwable ignored) {
+            }
+            MediaLibraryHook.openGallery(activity, chat, alt, title, entries.get(position).answer.uuid);
+        }));
         content.addView(grid, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -429,20 +443,38 @@ final class ViewOnceGalleryTab {
         public View getView(int position, View convertView, ViewGroup parent) {
             FrameLayout cell = convertView instanceof FrameLayout ? (FrameLayout) convertView : newCell(parent);
             ImageView image = (ImageView) cell.getChildAt(0);
-            TextView badge = (TextView) cell.getChildAt(1);
+            VideoMetaOverlay badge = (VideoMetaOverlay) cell.getChildAt(1);
             Entry entry = entries.get(position);
-            badge.setVisibility(entry.video ? View.VISIBLE : View.GONE);
             String key = InlineBinder.thumbnailKey(entry.ref, entry.answer);
             cell.setTag(key);
+
+            long knownDuration = entry.durationMs;
+            if (entry.video && knownDuration <= 0L) {
+                Long cachedDur = DURATIONS.get(key);
+                if (cachedDur != null) knownDuration = cachedDur;
+            }
+            if (entry.video) {
+                badge.setVisibility(View.VISIBLE);
+                badge.setDuration(knownDuration);
+            } else {
+                badge.setVisibility(View.GONE);
+                badge.setDuration(0L);
+            }
+
             Bitmap cached = THUMBS.get(key);
             image.setImageBitmap(cached);
-            if (cached == null) {
+            boolean needDuration = entry.video && knownDuration <= 0L;
+            if (cached == null || needDuration) {
                 MediaLibraryHook.WORKER.execute(() -> {
-                    Bitmap bitmap = MediaLibraryHook.thumbnail(activity, entry.ref, entry.answer);
-                    if (bitmap == null) return;
-                    THUMBS.put(key, bitmap);
+                    long[] outDur = needDuration ? new long[1] : null;
+                    Bitmap bitmap = MediaLibraryHook.thumbnail(activity, entry.ref, entry.answer, outDur);
+                    if (bitmap != null) THUMBS.put(key, bitmap);
+                    long probedDuration = outDur != null ? outDur[0] : 0L;
+                    if (probedDuration > 0L) DURATIONS.put(key, probedDuration);
                     MediaLibraryHook.MAIN.post(() -> {
-                        if (key.equals(cell.getTag())) image.setImageBitmap(bitmap); // recycled cells skip
+                        if (!key.equals(cell.getTag())) return; // recycled cells skip
+                        if (bitmap != null) image.setImageBitmap(bitmap);
+                        if (probedDuration > 0L) badge.setDuration(probedDuration);
                     });
                 });
             }
@@ -461,13 +493,89 @@ final class ViewOnceGalleryTab {
             image.setBackgroundColor(0xFF202020);
             cell.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
-            TextView badge = new TextView(parent.getContext());
-            badge.setText("▶");
-            badge.setTextColor(Color.WHITE);
-            badge.setShadowLayer(4, 0, 0, Color.BLACK);
-            cell.addView(badge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+            VideoMetaOverlay badge = new VideoMetaOverlay(parent.getContext());
+            int barHeight = Math.round(28 * parent.getResources().getDisplayMetrics().density);
+            cell.addView(badge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    barHeight, Gravity.BOTTOM));
             return cell;
+        }
+    }
+
+    /**
+     * WhatsApp-native video thumbnail footer: bottom gradient scrim + crisp white vector video
+     * camera glyph + formatted duration ({@code 0:05}, {@code 1:32}, {@code 1:02:15}).
+     */
+    private static final class VideoMetaOverlay extends View {
+        private final float density;
+        private final android.graphics.Paint scrimPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint iconPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint textPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF cameraBody = new android.graphics.RectF();
+        private final android.graphics.Path cameraLens = new android.graphics.Path();
+        private String durationText = "";
+
+        VideoMetaOverlay(Context context) {
+            super(context);
+            density = context.getResources().getDisplayMetrics().density;
+            iconPaint.setColor(Color.WHITE);
+            iconPaint.setStyle(android.graphics.Paint.Style.FILL);
+            textPaint.setColor(Color.WHITE);
+            textPaint.setTextSize(TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, 11.5f, context.getResources().getDisplayMetrics()));
+            textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));
+            textPaint.setShadowLayer(2f * density, 0f, 0.5f * density, 0x80000000);
+        }
+
+        void setDuration(long durationMs) {
+            String next = ViewerPresentation.formatThumbDuration(durationMs);
+            if (!next.equals(durationText)) {
+                durationText = next;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (h > 0) {
+                scrimPaint.setShader(new android.graphics.LinearGradient(
+                        0f, 0f, 0f, h, 0x00000000, 0x8A000000, android.graphics.Shader.TileMode.CLAMP));
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            canvas.drawRect(0f, 0f, w, h, scrimPaint);
+
+            float padStart = 6f * density;
+            float padBottom = 5f * density;
+            float bodyW = 10.5f * density;
+            float bodyH = 8.5f * density;
+            float lensW = 4f * density;
+            float cy = h - padBottom - bodyH / 2f;
+
+            // Rounded camera body
+            cameraBody.set(padStart, cy - bodyH / 2f, padStart + bodyW, cy + bodyH / 2f);
+            canvas.drawRoundRect(cameraBody, 1.8f * density, 1.8f * density, iconPaint);
+            // Trapezoid lens on the right of the body
+            float lx = padStart + bodyW + 0.6f * density;
+            cameraLens.reset();
+            cameraLens.moveTo(lx, cy - bodyH * 0.22f);
+            cameraLens.lineTo(lx + lensW, cy - bodyH * 0.44f);
+            cameraLens.lineTo(lx + lensW, cy + bodyH * 0.44f);
+            cameraLens.lineTo(lx, cy + bodyH * 0.22f);
+            cameraLens.close();
+            canvas.drawPath(cameraLens, iconPaint);
+
+            if (!durationText.isEmpty()) {
+                android.graphics.Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float baseline = cy - (fm.ascent + fm.descent) / 2f;
+                float textX = lx + lensW + 5f * density;
+                canvas.drawText(durationText, textX, baseline, textPaint);
+            }
         }
     }
 }
