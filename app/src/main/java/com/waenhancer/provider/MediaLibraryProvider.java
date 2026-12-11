@@ -168,6 +168,10 @@ public final class MediaLibraryProvider extends ContentProvider {
         String[] uuids = new String[keys.length];
         String[] kinds = new String[keys.length];
         String[] hashes = new String[keys.length];
+        String[] captions = new String[keys.length];
+        long[] timestamps = new long[keys.length];
+        boolean[] viewOnce = new boolean[keys.length];
+        boolean[] viewOnceKnown = new boolean[keys.length];
         boolean[] ambiguous = new boolean[keys.length];
         String state;
         try {
@@ -181,6 +185,10 @@ public final class MediaLibraryProvider extends ContentProvider {
                 uuids[i] = usable ? item.uuid : "";
                 kinds[i] = usable ? item.mediaKind : "";
                 hashes[i] = usable ? item.sha256 : "";
+                captions[i] = usable && item.caption != null ? item.caption : "";
+                timestamps[i] = usable ? item.messageTimestamp : 0L;
+                viewOnce[i] = usable && item.viewOnce;
+                viewOnceKnown[i] = usable && item.viewOnceKnown;
                 ambiguous[i] = item == null && library.isAmbiguous(caller, ownJid, chat, alt, keys[i], fromMe[i]);
             }
         } catch (IOException | RuntimeException failure) {
@@ -190,6 +198,10 @@ public final class MediaLibraryProvider extends ContentProvider {
         result.putStringArray("uuids", uuids);
         result.putStringArray("kinds", kinds);
         result.putStringArray("sha256", hashes);
+        result.putStringArray("captions", captions);
+        result.putLongArray("timestamps", timestamps);
+        result.putBooleanArray("view_once", viewOnce);
+        result.putBooleanArray("view_once_known", viewOnceKnown);
         result.putBooleanArray("ambiguous", ambiguous);
         result.putString("state", state);
         return result;

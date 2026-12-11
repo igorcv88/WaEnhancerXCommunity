@@ -52,6 +52,35 @@ public final class InlinePresentation {
         return presentKeptCopy(viewOnce, nativeFileAvailable, true);
     }
 
+    /**
+     * Whether the permanent view-once badge should be shown on a substitute bubble.
+     * Confirmed catalog origin wins; legacy rows with unknown catalog origin fall back to the
+     * bound row's own view-once state so conventional media never gets a view-once badge.
+     */
+    public static boolean showViewOnceBadge(boolean rowIsViewOnce, boolean catalogViewOnce,
+                                            boolean catalogViewOnceKnown) {
+        return catalogViewOnceKnown ? catalogViewOnce : rowIsViewOnce;
+    }
+
+    /**
+     * Authoritative original message timestamp (epoch ms): prefers the catalog's persisted
+     * timestamp, falling back to the live message timestamp when absent. Never invents a time.
+     */
+    public static long resolveMessageTimestamp(long catalogTimestamp, long messageTimestamp) {
+        if (catalogTimestamp > 0L) return catalogTimestamp;
+        return Math.max(0L, messageTimestamp);
+    }
+
+    /**
+     * Authoritative caption text: prefers the catalog's persisted caption, falling back to the
+     * live message caption when absent. Preserves newlines and Unicode characters verbatim.
+     */
+    public static String resolveCaption(String catalogCaption, String messageCaption) {
+        if (catalogCaption != null && !catalogCaption.isEmpty()) return catalogCaption;
+        if (messageCaption != null && !messageCaption.isEmpty()) return messageCaption;
+        return null;
+    }
+
     /** Media bubble geometry in dp, close to WhatsApp's own photo bubble. */
     public static final int BUBBLE_WIDTH_DP = 260;
     public static final int BUBBLE_MIN_HEIGHT_DP = 140;

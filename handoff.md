@@ -2,6 +2,31 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## View-once bubble metadata & presentation (2026-12-11)
+
+- Branch `fix/view-once-bubble-metadata` from `master@2927ea3f2faae434d032ace14e1c9f0f2f202545`.
+- Confirmed static causes:
+  1. **Caption loss**: `MediaLibraryHook.autoKeep()` and `importCandidate()` omitted `caption`; `WhatsAppViewOnceCandidates` SQL did not select `m.text_data`; `FMessageWpp.getMessageStr()` returned `""` without falling back to `messageWithMediaMethod`; `MediaLibrary.importMedia()` did not complement missing metadata on `ALREADY_PRESENT`, `RESTORED_FROM_TRASH`, or `REPAIRED`.
+  2. **Missing view-once indicator**: `presentAsMediaBubble()` painted only `RoundedCopyDrawable` with no view-once badge, and `MediaLibraryProvider.lookup()` / `InlineBinder.Answer` did not pass `view_once` / `view_once_known` / `mediaKind` / `caption` / `message_timestamp`.
+  3. **Missing original timestamp**: `aapt2` dump of WhatsApp 2.26.46.82 `res/hvk.xml` and `res/hvj.xml` confirmed that `date_wrapper` (containing `date` and `status`) lives *inside* both `view_once_media_container_large` and `view_once_media_container_small`, so hiding all children of `body` and painting a `ViewOverlay` hid and covered the native timestamp and delivery/read ticks.
+- Changes:
+  - `ImportRequest`: exposed `MAX_CAPTION` and added surrogate-safe `clampCaption()`.
+  - `InitialImport.Candidate`: added `caption` field (preserving 7-arg constructor).
+  - `MediaLibrary`: added `complementMissingMetadata()` on `ALREADY_PRESENT`, `RESTORED_FROM_TRASH`, and `REPAIRED` without overwriting existing non-empty values; bumps `generation()` when metadata is complemented.
+  - `FMessageWpp.getMessageStr()`: falls back to `messageWithMediaMethod` when `messageMethod` returns empty string.
+  - `MediaLibraryProvider.lookup()` & `InlineBinder.Answer`: single-call lookup now returns `kinds`, `captions`, `timestamps`, `view_once`, and `view_once_known`.
+  - `InlinePresentation`: added pure decision helpers `showViewOnceBadge()`, `resolveMessageTimestamp()`, and `resolveCaption()`.
+  - `MediaLibraryHook`: passes `caption` in `autoKeep()`, `importCandidate()`, `WhatsAppViewOnceCandidates` (`m.text_data`), and `keep()` (with `MessageStore.getCurrentMessageByID()` fallback); replaces the overlay-only `VIEW_ONCE_BODY` presentation with a reversible tagged container (`ViewOnceMediaView` + optional caption `TextView` + `MetaStripView`) that preserves rounded corners, draws a discrete top-start circular "1" view-once badge (`ic_viewonce` native drawable with canvas fallback), centers a video play indicator for videos, renders captions below the media inside the bubble, and renders the original message timestamp + cloned native `status` ticks (over a bottom scrim when uncaptioned, or below the caption when captioned). Uses custom `View` subclasses (not `ImageView`/`TextView`) for media/badge/ticks so `AppLiquidGlass.tintTree()` never recolors them, while letting `captionView` adapt to Liquid Glass and light/dark themes.
+  - `tools/compatibility/dependencies.json`: updated via `inventory.py --update` for the new `ic_viewonce` resource site in `MediaLibraryHook.java`.
+- Validation (offline, Windows):
+  - `com.waenhancer.library.core.*`: 119 run, 111 passed (including 8 new tests in `ViewOnceMetadataAndPresentationTest`); the 8 failures are the pre-existing Windows `OUTSIDE_ROOTS` path-root checks in `SecondReviewFixesTest` (5) and `WhatsAppRestoreAndAlbumsTest` (3).
+  - `python tools/compatibility/inventory.py --check`: PASS.
+  - `python -m unittest tools/compatibility/test_audit.py tools/compatibility/test_anchor_census.py`: 17 tests OK (1 skipped).
+  - `python tools/test_bubble_lifecycle.py` & `tools/test_conversation_glass.py`: PASS.
+  - `:app:assembleWhatsappDebug`: built local debug APK; PR CI will run full Linux unit tests, lint, and signed release preview APK.
+- Pending physical validation:
+  - Verify view-once photo & video (with and without caption, incoming & outgoing, light & dark theme, Liquid Glass on & off) on device, including multiline/emoji captions, original timestamp + sent/delivered/blue-read ticks, fast scrolling/recycling with normal media bubbles, long-press selection, and tap-to-open viewer.
+
 ## Liquid Glass perimeter (2026-11-29)
 
 - PR [#180](https://github.com/igorcv88/WaEnhancerXCommunity/pull/180), branch `fix/liquid-glass-perimeter`, now integrates `master@0128d63f` with #179. The owner approved the physical test and authorized merging into master and dispatching the stable APK release. The expanded FMX header, compact header and composer use the shared pane. Run the existing PR checks on the combined tree before merging.

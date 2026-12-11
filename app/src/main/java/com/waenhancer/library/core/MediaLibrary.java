@@ -152,11 +152,13 @@ public final class MediaLibrary {
             LibraryItem existing = candidates.isEmpty() ? null : candidates.get(0);
             if (existing != null && blobs.verify(existing.sha256, existing.sizeBytes)) {
                 markBlobOk(existing.sha256);
+                boolean metadataComplemented = complementMissingMetadata(existing, request);
                 if (existing.isTrashed()) {
                     sql.update("UPDATE items SET trashed_at = 0 WHERE id = ?", existing.id);
                     bumpGeneration();
                     return new ImportResult(ImportStatus.RESTORED_FROM_TRASH, get(existing.uuid));
                 }
+                if (metadataComplemented) bumpGeneration();
                 return new ImportResult(ImportStatus.ALREADY_PRESENT, get(existing.uuid));
             }
             BlobStore.Staged staged;
@@ -195,6 +197,7 @@ public final class MediaLibrary {
                 if (existing != null) {
                     sql.update("UPDATE items SET sha256 = ?, mime_type = ?, media_kind = ?, trashed_at = 0 WHERE id = ?",
                             staged.sha256, mime, kind, existing.id);
+                    complementMissingMetadata(existing, request);
                     return existing.uuid;
                 }
                 String id = UUID.randomUUID().toString();
@@ -632,6 +635,48 @@ public final class MediaLibrary {
     private void markBlobOk(String sha256) {
         sql.update("UPDATE blobs SET state = 'ok', verified_at = ? WHERE sha256 = ? AND state != 'ok'",
                 clock.getAsLong(), sha256);
+    }
+
+    /**
+     * Fills in metadata that was missing when {@code existing} was first imported, using a valid
+     * re-import of the same message. Existing non-empty values are never overwritten or erased.
+     */
+    private boolean complementMissingMetadata(LibraryItem existing, ImportRequest request) {
+        StringBuilder sets = new StringBuilder();
+        List<Object> args = new ArrayList<>();
+        if ((existing.caption == null || existing.caption.isEmpty())
+                && request.caption != null && !request.caption.isEmpty()) {
+            appendSet(sets, "caption = ?");
+            args.add(request.caption);
+        }
+        if (existing.messageTimestamp <= 0L && request.messageTimestamp > 0L) {
+            appendSet(sets, "message_timestamp = ?");
+            args.add(request.messageTimestamp);
+        }
+        if ((existing.senderJid == null || existing.senderJid.isEmpty())
+                && request.senderJid != null && !request.senderJid.isEmpty()) {
+            appendSet(sets, "sender_jid = ?");
+            args.add(request.senderJid);
+        }
+        if ((existing.chatAltJid == null || existing.chatAltJid.isEmpty())
+                && request.chatAltJid != null && !request.chatAltJid.isEmpty()
+                && !request.chatAltJid.equals(existing.chatJid)) {
+            appendSet(sets, "chat_alt_jid = ?");
+            args.add(request.chatAltJid);
+        }
+        if (!existing.viewOnceKnown) {
+            appendSet(sets, "view_once = ?");
+            args.add(request.viewOnce ? 1 : 0);
+            appendSet(sets, "view_once_known = 1");
+        }
+        if (sets.length() == 0) return false;
+        args.add(existing.id);
+        return sql.update("UPDATE items SET " + sets + " WHERE id = ?", args.toArray()) > 0;
+    }
+
+    private static void appendSet(StringBuilder sets, String clause) {
+        if (sets.length() > 0) sets.append(", ");
+        sets.append(clause);
     }
 
     boolean isBlobReferenced(String sha256) {
