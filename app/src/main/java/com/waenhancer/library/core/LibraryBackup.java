@@ -154,6 +154,7 @@ public final class LibraryBackup {
             value.put("mime", item.mimeType);
             value.put("sha256", item.sha256);
             value.put("size", item.sizeBytes);
+            if (item.durationMs > 0L) value.put("durationMs", item.durationMs);
             value.put("messageTimestamp", item.messageTimestamp);
             value.put("importedAt", item.importedAt);
             value.put("basis", item.basis);
@@ -279,7 +280,8 @@ public final class LibraryBackup {
                         try {
                             long accountId = library.ensureAccount(item.getString("package"), item.getString("ownJid"));
                             String sha = item.getString("sha256");
-                            library.upsertBlob(sha, item.getLong("size"), item.getString("mime"), now);
+                            library.upsertBlob(sha, item.getLong("size"), item.getString("mime"), now,
+                                    item.optLong("durationMs", 0L));
                             String alt = item.optString("chatAltJid", null);
                             if (library.findByIdentity(accountId, item.getString("chatJid"), alt,
                                     item.getString("messageKey"), item.getBoolean("fromMe")) != null) {

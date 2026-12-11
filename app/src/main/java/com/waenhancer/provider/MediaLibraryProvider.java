@@ -222,17 +222,22 @@ public final class MediaLibraryProvider extends ContentProvider {
             java.util.ArrayList<String> uuids = new java.util.ArrayList<>();
             java.util.ArrayList<String> hashes = new java.util.ArrayList<>();
             java.util.ArrayList<String> kinds = new java.util.ArrayList<>();
+            java.util.ArrayList<Long> durationList = new java.util.ArrayList<>();
             for (LibraryItem item : items) {
                 if (!item.isAvailable()) continue;
                 if (uuids.size() >= MAX_LIST) break;
                 uuids.add(item.uuid);
                 hashes.add(item.sha256);
                 kinds.add(item.mediaKind);
+                durationList.add(item.durationMs);
             }
+            long[] durations = new long[durationList.size()];
+            for (int i = 0; i < durations.length; i++) durations[i] = durationList.get(i);
             Bundle result = new Bundle();
             result.putStringArrayList("uuids", uuids);
             result.putStringArrayList("sha256", hashes);
             result.putStringArrayList("kinds", kinds);
+            result.putLongArray("durations", durations);
             result.putString("state", stateToken(context, library));
             return result;
         } catch (IOException | RuntimeException failure) {

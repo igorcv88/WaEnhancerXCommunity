@@ -18,6 +18,8 @@ public final class LibraryItem {
     public final String mimeType;
     public final String sha256;
     public final long sizeBytes;
+    /** Video duration in milliseconds stored on the content-addressed blob; 0 for photos or unknown. */
+    public final long durationMs;
     public final long messageTimestamp;
     public final long importedAt;
     public final String basis;
@@ -44,6 +46,7 @@ public final class LibraryItem {
         mimeType = Sql.Rows.getString(row, "mime_type");
         sha256 = Sql.Rows.getString(row, "sha256");
         sizeBytes = Sql.Rows.getLong(row, "size_bytes");
+        durationMs = Sql.Rows.getLong(row, "duration_ms");
         messageTimestamp = Sql.Rows.getLong(row, "message_timestamp");
         importedAt = Sql.Rows.getLong(row, "imported_at");
         basis = Sql.Rows.getString(row, "basis");

@@ -900,25 +900,62 @@ public class MediaLibraryHook extends Feature {
     }
 
     static Bitmap thumbnail(Context context, InlineBinder.Ref ref, InlineBinder.Answer answer) {
+        return thumbnail(context, ref, answer, null);
+    }
+
+    /**
+     * Decodes a scaled thumbnail for {@code answer}. When {@code outDurationMs} is provided
+     * (length &gt;= 1) and the item is a video decoded via {@link MediaMetadataRetriever}, its
+     * duration in milliseconds is written to {@code outDurationMs[0]} in the same pass.
+     */
+    static Bitmap thumbnail(Context context, InlineBinder.Ref ref, InlineBinder.Answer answer, long[] outDurationMs) {
         String cacheKey = InlineBinder.thumbnailKey(ref, answer);
         Bitmap cached = THUMBNAILS.get(cacheKey);
-        if (cached != null) return cached;
+        if (cached != null && outDurationMs == null) return cached;
         Uri uri = itemUri(ref, answer.uuid);
-        Bitmap bitmap = null;
+        Bitmap bitmap = cached;
         try (ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(uri, "r")) {
-            if (fd == null) return null;
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeFileDescriptor(fd.getFileDescriptor(), null, bounds);
-            if (bounds.outWidth > 0) {
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, 720);
-                bitmap = BitmapFactory.decodeFileDescriptor(fd.getFileDescriptor(), null, options);
-            } else {
+            if (fd == null) return bitmap;
+            if (bitmap == null) {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFileDescriptor(fd.getFileDescriptor(), null, bounds);
+                if (bounds.outWidth > 0) {
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, 720);
+                    bitmap = BitmapFactory.decodeFileDescriptor(fd.getFileDescriptor(), null, options);
+                } else {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(fd.getFileDescriptor());
+                        if (outDurationMs != null && outDurationMs.length > 0) {
+                            String dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                            if (dur != null) {
+                                try {
+                                    outDurationMs[0] = Math.max(0L, Long.parseLong(dur));
+                                } catch (NumberFormatException ignored) {
+                                }
+                            }
+                        }
+                        bitmap = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720);
+                    } finally {
+                        try {
+                            retriever.release();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            } else if (outDurationMs != null && outDurationMs.length > 0) {
                 MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                 try {
                     retriever.setDataSource(fd.getFileDescriptor());
-                    bitmap = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720);
+                    String dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if (dur != null) {
+                        try {
+                            outDurationMs[0] = Math.max(0L, Long.parseLong(dur));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
                 } finally {
                     try {
                         retriever.release();
@@ -927,9 +964,9 @@ public class MediaLibraryHook extends Feature {
                 }
             }
         } catch (Throwable failure) {
-            return null;
+            return bitmap;
         }
-        if (bitmap != null) {
+        if (bitmap != null && cached == null) {
             // Never more pixels than this image's media bubble shows (center-cropped cover).
             float density = context.getResources().getDisplayMetrics().density;
             int[] box = InlinePresentation.mediaBubbleSize(bitmap.getWidth(), bitmap.getHeight(),

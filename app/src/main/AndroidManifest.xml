@@ -99,7 +99,7 @@
             android:name=".library.ui.LibraryViewerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:theme="@style/Theme.AppCompat.NoActionBar" />
+            android:theme="@style/Theme.WaEnhancer.MediaViewer" />
 
         <activity
             android:name=".xposed.features.others.EmbeddedSettingsActivity"

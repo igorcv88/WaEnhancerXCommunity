@@ -183,13 +183,17 @@ public final class MediaLibraryActivity extends BaseActivity {
         Intent intent = new Intent(this, LibraryViewerActivity.class);
         intent.putStringArrayListExtra(LibraryViewerActivity.EXTRA_IDS, ids);
         intent.putExtra(LibraryViewerActivity.EXTRA_INDEX, position);
+        if (grant != null && grant.title != null && !grant.title.isEmpty()) {
+            intent.putExtra(LibraryViewerActivity.EXTRA_CHAT_TITLE, grant.title);
+        }
         startActivity(intent);
+        overridePendingTransition(0, 0);
     }
 
     private void itemActions(LibraryItem item) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        if (!item.isTrashed() && item.isAvailable() && com.waenhancer.library.android.GallerySaver.supported()) {
+        if (com.waenhancer.library.android.GalleryExportHelper.canExport(item)) {
             labels.add(getString(R.string.media_library_save_to_gallery));
             actions.add(() -> saveToGallery(item));
         }
@@ -214,19 +218,15 @@ public final class MediaLibraryActivity extends BaseActivity {
 
     /** Explicit export: view-once → DCIM/WhatsApp View Once, normal media → DCIM/WhatsApp. */
     private void saveToGallery(LibraryItem item) {
-        String album = com.waenhancer.library.core.GalleryAlbums.relativePathFor(item.viewOnce);
         worker.execute(() -> {
-            boolean ok;
-            try (InputStream in = new java.io.FileInputStream(library.fileOf(item))) {
-                com.waenhancer.library.android.GallerySaver.save(getContentResolver(), in, item.mimeType,
-                        com.waenhancer.library.core.GalleryAlbums.displayName(item.sha256,
-                                LibraryViewerActivity.normalizeMillis(item.messageTimestamp), item.mimeType), album);
-                ok = true;
-            } catch (Exception failure) {
-                ok = false;
+            String album = null;
+            try {
+                album = com.waenhancer.library.android.GalleryExportHelper.export(this, library, item);
+            } catch (Exception ignored) {
             }
-            boolean saved = ok;
-            main.post(() -> Toast.makeText(this, saved ? getString(R.string.media_library_saved_to_gallery, album)
+            String savedAlbum = album;
+            main.post(() -> Toast.makeText(this, savedAlbum != null
+                    ? getString(R.string.media_library_saved_to_gallery, savedAlbum)
                     : getString(R.string.media_library_action_failed), Toast.LENGTH_LONG).show());
         });
     }

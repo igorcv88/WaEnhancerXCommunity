@@ -40,7 +40,7 @@ public final class MediaLibrary {
 
     private static final String ITEM_COLUMNS = "i.id, i.uuid, i.account_id, a.package_name, a.own_jid, i.chat_jid, "
             + "i.chat_alt_jid, i.message_key, i.from_me, i.sender_jid, i.media_kind, i.mime_type, i.sha256, "
-            + "b.size_bytes, i.message_timestamp, i.imported_at, i.basis, i.caption, i.trashed_at, b.state, i.view_once, i.view_once_known";
+            + "b.size_bytes, b.duration_ms, i.message_timestamp, i.imported_at, i.basis, i.caption, i.trashed_at, b.state, i.view_once, i.view_once_known";
     private static final String ITEM_FROM = " FROM items i JOIN accounts a ON a.id = i.account_id "
             + "JOIN blobs b ON b.sha256 = i.sha256 ";
 
@@ -57,6 +57,11 @@ public final class MediaLibrary {
      */
     public interface DecodeProbe {
         String check(File file, String mimeType);
+
+        /** Optional video duration in milliseconds extracted during validation; 0 when unknown. */
+        default long durationMs(File file, String mimeType) {
+            return 0L;
+        }
     }
 
     public void setDecodeProbe(DecodeProbe probe) {
@@ -182,6 +187,17 @@ public final class MediaLibrary {
         }
         // A truncated download or a half-written file must never become a "kept" copy.
         requireComplete(staged.file, mime);
+        long durationMs = 0L;
+        if (MediaSniffer.KIND_VIDEO.equals(kind)) {
+            DecodeProbe probe = decodeProbe;
+            if (probe != null) {
+                try {
+                    durationMs = Math.max(0L, probe.durationMs(staged.file, mime));
+                } catch (RuntimeException ignored) {
+                    durationMs = 0L;
+                }
+            }
+        }
         // Quota is evaluated after deduplication: identical, verified bytes cost nothing.
         boolean alreadyStored = blobs.verify(staged.sha256, staged.size);
         if (!alreadyStored && usedBytes() + staged.size > quotaBytes()) {
@@ -189,11 +205,12 @@ public final class MediaLibrary {
         }
         BlobStore.CommitOutcome outcome = blobs.commit(staged);
         long now = clock.getAsLong();
+        long finalDurationMs = durationMs;
         String uuid;
         ImportStatus status;
         try {
             uuid = sql.inTransaction(() -> {
-                upsertBlob(staged.sha256, staged.size, mime, now);
+                upsertBlob(staged.sha256, staged.size, mime, now, finalDurationMs);
                 if (existing != null) {
                     sql.update("UPDATE items SET sha256 = ?, mime_type = ?, media_kind = ?, trashed_at = 0 WHERE id = ?",
                             staged.sha256, mime, kind, existing.id);
@@ -624,11 +641,26 @@ public final class MediaLibrary {
         }
     }
 
+    /** Records the duration of a video blob when it was not yet stored (lazy backfill). */
+    public boolean updateBlobDuration(String sha256, long durationMs) throws IOException {
+        if (sha256 == null || sha256.isEmpty() || durationMs <= 0L) return false;
+        try (LibraryLock.Held ignored = lock.acquire(LOCK_TIMEOUT_MS)) {
+            return sql.update("UPDATE blobs SET duration_ms = ? WHERE sha256 = ? AND duration_ms <= 0",
+                    durationMs, sha256) > 0;
+        }
+    }
+
     void upsertBlob(String sha256, long size, String mime, long now) {
-        if (sql.update("UPDATE blobs SET size_bytes = ?, verified_at = ?, state = 'ok' WHERE sha256 = ?",
-                size, now, sha256) == 0) {
-            sql.insert("INSERT INTO blobs (sha256, size_bytes, mime_type, created_at, verified_at, state) "
-                    + "VALUES (?,?,?,?,?,'ok')", sha256, size, mime, now, now);
+        upsertBlob(sha256, size, mime, now, 0L);
+    }
+
+    void upsertBlob(String sha256, long size, String mime, long now, long durationMs) {
+        long safeDuration = Math.max(0L, durationMs);
+        if (sql.update("UPDATE blobs SET size_bytes = ?, verified_at = ?, state = 'ok', "
+                        + "duration_ms = CASE WHEN duration_ms <= 0 AND ? > 0 THEN ? ELSE duration_ms END WHERE sha256 = ?",
+                size, now, safeDuration, safeDuration, sha256) == 0) {
+            sql.insert("INSERT INTO blobs (sha256, size_bytes, mime_type, created_at, verified_at, state, duration_ms) "
+                    + "VALUES (?,?,?,?,?,'ok',?)", sha256, size, mime, now, now, safeDuration);
         }
     }
 

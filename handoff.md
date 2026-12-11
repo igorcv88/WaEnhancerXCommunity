@@ -2,6 +2,22 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Media viewer redesign & View Once thumbnail integration (2026-12-11)
+
+- Branch `feat/media-viewer-redesign`, stacked on PR #184 (`fix/view-once-bubble-metadata@ee2777e5`). Preserves all PR #184 changes intact; does not modify conversation bubble replacement.
+- `.gitignore`: added `Handoff/` so local visual reference screenshots are never committed or pushed.
+- Technology choice (video player): evaluated AndroidX Media3/ExoPlayer vs Android platform `MediaPlayer` + custom `AspectFitTextureView`. Selected `MediaPlayer` + `AspectFitTextureView` to avoid adding ~2 MB of new dependencies/offline Maven risk while supporting private `ParcelFileDescriptor` streaming (zero temporary public copies), native `PlaybackParams` speed control (`1.0x`/`1.5x`/`2.0x`/`0.5x`), exact proportional viewport fitting for low-res and high-res videos, and zero `SurfaceView` Z-order artifacts behind overlaid controls.
+- Changes:
+  - `LibrarySchema` (v5): non-destructive `ALTER TABLE blobs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`.
+  - `LibraryItem`, `MediaLibrary`, `LibraryBackup`, `AndroidDecodeProbe`, `MediaLibraryProvider`: extract and persist video duration on import (`DecodeProbe.durationMs`), expose `updateBlobDuration()` for lazy backfill of pre-existing videos, round-trip `durationMs` in backups, and include `durations[]` in `MediaLibraryProvider.listChat()`.
+  - `ViewerPresentation` (pure Java, JVM-tested): `fitSize()`, `formatThumbDuration()` (`0:05`, `0:25`, `1:32`, `1:02:15`), `formatPlayerTime()` (`00:03`, `00:13`), `nextPlaybackSpeed()` / `formatSpeed()`, and `senderLabel()` ("You"/"Você" for own messages, contact display name, or clean phone fallback without raw JIDs).
+  - `ViewOnceGalleryTab` & `LibraryGridAdapter`: replaced `"▶"` / centered play icon with WhatsApp-native bottom-left white vector video-camera glyph + formatted duration over a subtle bottom gradient scrim, with lazy cached duration backfill and recycle-safe binding; `ViewOnceGalleryTab` now passes the resolved contact name when opening the viewer.
+  - `GalleryExportHelper`: shared authorized "Save to gallery" export used by both `MediaLibraryActivity` and `LibraryViewerActivity` (reusing `GallerySaver` and `GalleryAlbums`).
+  - `LibraryViewerActivity`, `Theme.WaEnhancer.MediaViewer`, 6 vector drawables (`ic_viewer_*`), EN + pt-BR strings: full-screen black edge-to-edge viewer with translucent top bar (back, sender name, original date/time + collection counter, Save to gallery, overflow menu), overlaid caption below media (preserving newlines/Unicode/scrolling), centered 64dp circular play/pause/replay button, WhatsApp-green (`#25D366`) interactive scrubber with elapsed/total timestamps and `1.0x` playback speed control, coordinated single-tap immersive toggle with system bars + 3s auto-hide during playback, preserved pinch/double-tap zoom & horizontal swipe, proper `MediaPlayer` lifecycle/release, and short scale+alpha enter/exit transitions without intermediate gallery flash.
+  - `tools/compatibility/dependencies.json`: updated via `inventory.py --update`.
+- Pending physical validation:
+  - Low-res & high-res vertical/horizontal/square video scaling, orientation changes, scrubber seeking, playback speed (`1.0x`–`2.0x`/`0.5x`), auto-hide & single-tap immersive toggle, zoom & swipe, open/close transitions from chat bubble / View Once tab / library grid, sender names, captions, Save to gallery, and View Once tab video thumbnail durations under fast scrolling.
+
 ## View-once bubble metadata & presentation (2026-12-11)
 
 - Branch `fix/view-once-bubble-metadata` from `master@2927ea3f2faae434d032ace14e1c9f0f2f202545`.
