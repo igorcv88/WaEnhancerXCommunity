@@ -12,6 +12,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
@@ -124,6 +126,9 @@ public final class LibraryViewerActivity extends AppCompatActivity {
     @Nullable private AspectFitTextureView videoSurfaceView;
     @Nullable private MediaPlayer mediaPlayer;
     @Nullable private Surface videoSurface;
+    @Nullable private AudioManager audioManager;
+    @Nullable private AudioFocusRequest audioFocusRequest;
+    private boolean hasAudioFocus;
     private boolean playerPrepared;
     private boolean videoCompleted;
     private boolean userSeeking;
@@ -131,6 +136,39 @@ public final class LibraryViewerActivity extends AppCompatActivity {
     private int pendingSeekMs;
     private float playbackSpeed = 1.0f;
     private long playGeneration;
+
+    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = this::onAudioFocusChanged;
+
+    private void onAudioFocusChanged(int focusChange) {
+        MediaPlayer mp = mediaPlayer;
+        if (mp == null || !playerPrepared) return;
+        try {
+            switch (focusChange) {
+                case AudioManager.AUDIOFOCUS_LOSS:
+                case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                    if (mp.isPlaying()) {
+                        mp.pause();
+                        main.removeCallbacks(progressTicker);
+                        main.removeCallbacks(autoHideControls);
+                        updatePlayButtonIcon();
+                        setChromeVisible(true, true);
+                    }
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                        abandonAudioFocus();
+                    }
+                    break;
+                case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                    mp.setVolume(0.2f, 0.2f);
+                    break;
+                case AudioManager.AUDIOFOCUS_GAIN:
+                    mp.setVolume(1.0f, 1.0f);
+                    break;
+                default:
+                    break;
+            }
+        } catch (IllegalStateException ignored) {
+        }
+    }
 
     private final Runnable progressTicker = new Runnable() {
         @Override
@@ -676,11 +714,14 @@ public final class LibraryViewerActivity extends AppCompatActivity {
                 elapsedTimeView.setText(ViewerPresentation.formatPlayerTime(pendingSeekMs));
                 pendingSeekMs = 0;
             }
-            player.start();
+            if (requestAudioFocus()) {
+                player.setVolume(1.0f, 1.0f);
+                player.start();
+                main.removeCallbacks(progressTicker);
+                main.post(progressTicker);
+                scheduleAutoHideIfPlaying();
+            }
             updatePlayButtonIcon();
-            main.removeCallbacks(progressTicker);
-            main.post(progressTicker);
-            scheduleAutoHideIfPlaying();
         });
 
         mp.setOnCompletionListener(player -> {
@@ -688,6 +729,7 @@ public final class LibraryViewerActivity extends AppCompatActivity {
             videoCompleted = true;
             main.removeCallbacks(progressTicker);
             main.removeCallbacks(autoHideControls);
+            abandonAudioFocus();
             if (videoDurationMs > 0) {
                 seekBar.setProgress(videoDurationMs);
                 elapsedTimeView.setText(ViewerPresentation.formatPlayerTime(videoDurationMs));
@@ -750,23 +792,70 @@ public final class LibraryViewerActivity extends AppCompatActivity {
                 seekBar.setProgress(0);
                 elapsedTimeView.setText(ViewerPresentation.formatPlayerTime(0L));
                 applySpeedToPlayer(mp, playbackSpeed);
-                mp.start();
-                main.removeCallbacks(progressTicker);
-                main.post(progressTicker);
-                scheduleAutoHideIfPlaying();
+                if (requestAudioFocus()) {
+                    mp.setVolume(1.0f, 1.0f);
+                    mp.start();
+                    main.removeCallbacks(progressTicker);
+                    main.post(progressTicker);
+                    scheduleAutoHideIfPlaying();
+                }
             } else if (mp.isPlaying()) {
                 mp.pause();
                 main.removeCallbacks(progressTicker);
                 main.removeCallbacks(autoHideControls);
+                abandonAudioFocus();
             } else {
                 applySpeedToPlayer(mp, playbackSpeed);
-                mp.start();
-                main.removeCallbacks(progressTicker);
-                main.post(progressTicker);
-                scheduleAutoHideIfPlaying();
+                if (requestAudioFocus()) {
+                    mp.setVolume(1.0f, 1.0f);
+                    mp.start();
+                    main.removeCallbacks(progressTicker);
+                    main.post(progressTicker);
+                    scheduleAutoHideIfPlaying();
+                }
             }
             updatePlayButtonIcon();
         } catch (IllegalStateException ignored) {
+        }
+    }
+
+    private boolean requestAudioFocus() {
+        if (hasAudioFocus) return true;
+        AudioManager am = audioManager != null ? audioManager
+                : (audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE));
+        if (am == null) return true;
+        int result;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build();
+            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(audioFocusListener, main)
+                    .build();
+            result = am.requestAudioFocus(audioFocusRequest);
+        } else {
+            //noinspection deprecation
+            result = am.requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        return hasAudioFocus;
+    }
+
+    private void abandonAudioFocus() {
+        if (!hasAudioFocus) return;
+        hasAudioFocus = false;
+        AudioManager am = audioManager;
+        if (am == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest != null) {
+                am.abandonAudioFocusRequest(audioFocusRequest);
+                audioFocusRequest = null;
+            }
+        } else {
+            //noinspection deprecation
+            am.abandonAudioFocus(audioFocusListener);
         }
     }
 
@@ -796,6 +885,7 @@ public final class LibraryViewerActivity extends AppCompatActivity {
     private void releasePlayer() {
         main.removeCallbacks(progressTicker);
         main.removeCallbacks(autoHideControls);
+        abandonAudioFocus();
         playerPrepared = false;
         MediaPlayer mp = mediaPlayer;
         mediaPlayer = null;
@@ -999,6 +1089,7 @@ public final class LibraryViewerActivity extends AppCompatActivity {
         }
         main.removeCallbacks(progressTicker);
         main.removeCallbacks(autoHideControls);
+        abandonAudioFocus();
         super.onPause();
     }
 

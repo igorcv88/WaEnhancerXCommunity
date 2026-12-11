@@ -99,6 +99,14 @@ public class ViewerPresentationAndDurationTest {
         // LID falls back to phone alt JID rather than showing raw @lid
         assertEquals("+5511888880000", ViewerPresentation.senderLabel(false, null, null, ALICE_LID, ALICE, "You"));
         assertEquals("", ViewerPresentation.senderLabel(false, null, null, ALICE_LID, null, "You"));
+        // Group chats must show the sending participant, never the group name
+        String groupJid = "120363012345678901@g.us";
+        assertEquals("+5511999990000", ViewerPresentation.senderLabel(
+                false, "Family Group", "5511999990000@s.whatsapp.net", groupJid, null, "You"));
+        assertEquals("", ViewerPresentation.senderLabel(
+                false, "Family Group", null, groupJid, null, "You"));
+        assertEquals("You", ViewerPresentation.senderLabel(
+                true, "Family Group", "5511999990000@s.whatsapp.net", groupJid, null, "You"));
     }
 
     @Test

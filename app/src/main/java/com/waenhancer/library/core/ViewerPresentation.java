@@ -76,15 +76,22 @@ public final class ViewerPresentation {
      * Resolves a human-readable sender label for the viewer top bar:
      * <ul>
      *   <li>Own messages use WhatsApp's convention ({@code youLabel}, e.g. "You" / "Você").</li>
-     *   <li>Otherwise prefers a valid display name ({@code chatTitle}) when available.</li>
-     *   <li>Falls back to a clean phone number (never a raw JID suffix like {@code @s.whatsapp.net}
-     *   or {@code @lid} when a readable form exists).</li>
+     *   <li>Direct chats prefer a valid display name ({@code chatTitle}) when available.</li>
+     *   <li>Group chats ({@code @g.us}) never reuse the group's {@code chatTitle} as the sender;
+     *   they resolve the sending participant from {@code senderJid}.</li>
+     *   <li>Never exposes a raw JID suffix like {@code @s.whatsapp.net}, {@code @lid}, or
+     *   {@code @g.us}.</li>
      * </ul>
      */
     public static String senderLabel(boolean fromMe, String chatTitle, String senderJid, String chatJid,
                                      String chatAltJid, String youLabel) {
         if (fromMe) {
             return youLabel != null && !youLabel.trim().isEmpty() ? youLabel.trim() : "You";
+        }
+        boolean isGroup = isGroupJid(chatJid) || isGroupJid(chatAltJid);
+        if (isGroup) {
+            String participant = extractReadablePhone(senderJid);
+            return participant != null ? participant : "";
         }
         if (chatTitle != null && !chatTitle.trim().isEmpty() && !looksLikeRawJid(chatTitle.trim())) {
             return chatTitle.trim();
@@ -93,6 +100,10 @@ public final class ViewerPresentation {
         if (phone == null) phone = extractReadablePhone(chatAltJid);
         if (phone == null) phone = extractReadablePhone(chatJid);
         return phone != null ? phone : "";
+    }
+
+    private static boolean isGroupJid(String jid) {
+        return jid != null && jid.endsWith("@g.us");
     }
 
     private static boolean looksLikeRawJid(String value) {
