@@ -245,8 +245,9 @@ public class FMessageWpp {
 
     public String getMessageStr() {
         String message = invokeMessageAccessor(messageMethod, "plain-text");
-        if (message != null) return message;
-        return invokeMessageAccessor(messageWithMediaMethod, "media");
+        if (message != null && !message.isEmpty()) return message;
+        String mediaMessage = invokeMessageAccessor(messageWithMediaMethod, "media");
+        return mediaMessage != null ? mediaMessage : message;
     }
 
     private String invokeMessageAccessor(Method method, String accessorName) {

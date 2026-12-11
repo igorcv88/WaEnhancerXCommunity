@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 public final class ImportRequest {
     private static final Pattern MESSAGE_KEY = Pattern.compile("[A-Za-z0-9._:\\-]{1,128}");
     private static final int MAX_JID = 256;
-    private static final int MAX_CAPTION = 4096;
+    public static final int MAX_CAPTION = 4096;
 
     public final String packageName;
     public final String ownJid;
@@ -72,6 +72,19 @@ public final class ImportRequest {
 
     private static String emptyToNull(String value) {
         return value == null || value.isEmpty() ? null : value;
+    }
+
+    /**
+     * Normalizes an empty caption to {@code null} and truncates captions exceeding
+     * {@link #MAX_CAPTION} without splitting a UTF-16 surrogate pair. Preserves newlines and
+     * whitespace.
+     */
+    public static String clampCaption(String value) {
+        if (value == null || value.isEmpty()) return null;
+        if (value.length() <= MAX_CAPTION) return value;
+        int end = MAX_CAPTION;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return end <= 0 ? null : value.substring(0, end);
     }
 
     public static Builder builder() {

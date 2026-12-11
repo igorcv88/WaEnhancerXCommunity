@@ -58,14 +58,37 @@ public final class InlineBinder<R> {
     public static final class Answer {
         public final String uuid;
         public final String sha256;
+        public final String mediaKind;
+        public final String caption;
+        public final long messageTimestamp;
+        public final boolean viewOnce;
+        public final boolean viewOnceKnown;
 
         public Answer(String uuid, String sha256) {
+            this(uuid, sha256, null, null, 0L, false, false);
+        }
+
+        public Answer(String uuid, String sha256, String mediaKind, String caption,
+                      long messageTimestamp, boolean viewOnce, boolean viewOnceKnown) {
             this.uuid = uuid;
             this.sha256 = sha256;
+            this.mediaKind = mediaKind != null && !mediaKind.isEmpty() ? mediaKind : null;
+            this.caption = caption != null && !caption.isEmpty() ? caption : null;
+            this.messageTimestamp = Math.max(0L, messageTimestamp);
+            this.viewOnce = viewOnce;
+            this.viewOnceKnown = viewOnceKnown;
         }
 
         public boolean present() {
             return uuid != null && !uuid.isEmpty();
+        }
+
+        public boolean isVideo() {
+            return MediaSniffer.KIND_VIDEO.equals(mediaKind);
+        }
+
+        public boolean isConfirmedViewOnce() {
+            return viewOnceKnown && viewOnce;
         }
     }
 

@@ -31,9 +31,16 @@ public final class InitialImport {
         public final long timestamp;
         /** WhatsApp's file for it, {@code null} when it no longer has one. */
         public final File file;
+        /** Optional message caption from WhatsApp's database, {@code null} when absent. */
+        public final String caption;
 
         public Candidate(long rowId, String chatJid, String chatAltJid, String messageKey, boolean fromMe,
                          long timestamp, File file) {
+            this(rowId, chatJid, chatAltJid, messageKey, fromMe, timestamp, file, null);
+        }
+
+        public Candidate(long rowId, String chatJid, String chatAltJid, String messageKey, boolean fromMe,
+                         long timestamp, File file, String caption) {
             this.rowId = rowId;
             this.chatJid = chatJid;
             this.chatAltJid = chatAltJid;
@@ -41,6 +48,7 @@ public final class InitialImport {
             this.fromMe = fromMe;
             this.timestamp = timestamp;
             this.file = file;
+            this.caption = caption == null || caption.isEmpty() ? null : caption;
         }
     }
 
