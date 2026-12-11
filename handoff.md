@@ -4,7 +4,7 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 
 ## Media viewer redesign & View Once thumbnail integration (2026-12-11)
 
-- Branch `feat/media-viewer-redesign`, stacked on PR #184 (`fix/view-once-bubble-metadata@ee2777e5`). Preserves all PR #184 changes intact; does not modify conversation bubble replacement.
+- Branch `feat/media-viewer-redesign`, PR #185 targeting `master` (synced with `master@13d3bbf8` after PR #184 merged). Preserves all PR #184 changes intact; does not modify conversation bubble replacement.
 - `.gitignore`: added `Handoff/` so local visual reference screenshots are never committed or pushed.
 - Technology choice (video player): evaluated AndroidX Media3/ExoPlayer vs Android platform `MediaPlayer` + custom `AspectFitTextureView`. Selected `MediaPlayer` + `AspectFitTextureView` to avoid adding ~2 MB of new dependencies/offline Maven risk while supporting private `ParcelFileDescriptor` streaming (zero temporary public copies), native `PlaybackParams` speed control (`1.0x`/`1.5x`/`2.0x`/`0.5x`), exact proportional viewport fitting for low-res and high-res videos, and zero `SurfaceView` Z-order artifacts behind overlaid controls.
 - Changes:
