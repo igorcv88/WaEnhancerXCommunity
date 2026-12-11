@@ -405,9 +405,9 @@ public final class LibraryViewerActivity extends AppCompatActivity {
         bar.setProgress(0);
         bar.setSplitTrack(false);
 
-        int trackH = Math.max(2, Math.round(2.5f * density));
+        int trackH = Math.max(1, Math.round(2 * density));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x55FFFFFF);
+        bg.setColor(0x80FFFFFF);
         bg.setCornerRadius(trackH / 2f);
         bg.setSize(-1, trackH);
 
@@ -422,9 +422,14 @@ public final class LibraryViewerActivity extends AppCompatActivity {
         });
         progressDrawable.setId(0, android.R.id.background);
         progressDrawable.setId(1, android.R.id.progress);
+        // Intrinsic size alone does not limit the bounds assigned by SeekBar.
+        for (int layer = 0; layer < progressDrawable.getNumberOfLayers(); layer++) {
+            progressDrawable.setLayerHeight(layer, trackH);
+            progressDrawable.setLayerGravity(layer, Gravity.FILL_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        }
         bar.setProgressDrawable(progressDrawable);
 
-        int thumbSize = Math.round(13 * density);
+        int thumbSize = Math.round(9 * density);
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
         thumb.setColor(WHATSAPP_GREEN);
@@ -1023,7 +1028,7 @@ public final class LibraryViewerActivity extends AppCompatActivity {
     private void showOverflowMenu(View anchor) {
         LibraryItem item = currentItem;
         if (item == null) return;
-        PopupMenu popup = new PopupMenu(this, anchor);
+        PopupMenu popup = new PopupMenu(this, anchor, Gravity.END);
         if (!item.isTrashed()) {
             popup.getMenu().add(0, 1, 0, R.string.media_library_move_to_trash);
         } else {
