@@ -512,7 +512,7 @@ public class FeatureLoader {
             var timemillis = System.currentTimeMillis();
             
             Unobfuscator.loadLibrary(mApp);
-            if (!Unobfuscator.initWithPath(sourceDir)) {
+            if (!Unobfuscator.initWithPath(sourceDir, loader)) {
                 ;
                 return;
             }

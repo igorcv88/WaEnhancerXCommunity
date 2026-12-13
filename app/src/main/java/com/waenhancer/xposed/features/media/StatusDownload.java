@@ -70,9 +70,11 @@ public class StatusDownload extends Feature {
             public void onClick(MenuItem item, Object fragmentInstance, StatusItemWaex currentItem, List<FMessageWpp> fMessageList, int currentIndex) {
                 reloadPrefs();
                 if (!prefs.getBoolean("downloadstatus", true)) return;
-                if (currentItem != null) {
-                    downloadFile(currentItem, fragmentInstance, currentIndex);
-                }
+                Object raw = MenuStatusListener.selectedAtTap(fragmentInstance);
+                StatusItemWaex selected = StatusItemWaex.from(raw);
+                if (selected == null || selected.isFromMe()) return;
+                if (!selected.isMediaFile()) return;
+                downloadFile(selected, raw);
             }
 
             @Override
@@ -103,9 +105,10 @@ public class StatusDownload extends Feature {
             public void onClick(MenuItem item, Object fragmentInstance, StatusItemWaex currentItem, List<FMessageWpp> fMessageList, int currentIndex) {
                 reloadPrefs();
                 if (!prefs.getBoolean("downloadstatus", true)) return;
-                if (currentItem != null) {
-                    sharedStatus(currentItem, fragmentInstance, currentIndex);
-                }
+                Object raw = MenuStatusListener.selectedAtTap(fragmentInstance);
+                StatusItemWaex selected = StatusItemWaex.from(raw);
+                if (selected == null || selected.isFromMe()) return;
+                sharedStatus(selected, raw);
             }
 
             @Override
@@ -119,7 +122,7 @@ public class StatusDownload extends Feature {
         MenuStatusListener.registerStatusListener(sharedMenu);
     }
 
-    private void sharedStatus(StatusItemWaex statusItem, Object fragmentInstance, int currentIndex) {
+    private void sharedStatus(StatusItemWaex statusItem, Object selectedRow) {
         try {
             if (!statusItem.isMediaFile()) {
                 Intent intent = new Intent();
@@ -138,9 +141,9 @@ public class StatusDownload extends Feature {
 
             var file = statusItem.getMediaFile();
             if (file == null && statusItem.getFMessage() != null) {
-                file = getFileFromRawStatus(fragmentInstance, currentIndex, statusItem.getFMessage());
+                file = findNestedFile(selectedRow, new java.util.HashSet<>(), 0);
             }
-            if (file == null) {
+            if (file == null || !file.isFile() || file.length() == 0) {
                 Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.download_not_available, "Please wait until it is fully downloaded in WhatsApp before trying again."), Toast.LENGTH_SHORT);
                 return;
             }
@@ -171,13 +174,13 @@ public class StatusDownload extends Feature {
         }
     }
 
-    private void downloadFile(StatusItemWaex statusItem, Object fragmentInstance, int currentIndex) {
+    private void downloadFile(StatusItemWaex statusItem, Object selectedRow) {
         try {
             var file = statusItem.getMediaFile();
             if (file == null && statusItem.getFMessage() != null) {
-                file = getFileFromRawStatus(fragmentInstance, currentIndex, statusItem.getFMessage());
+                file = findNestedFile(selectedRow, new java.util.HashSet<>(), 0);
             }
-            if (file == null) {
+            if (file == null || !file.isFile() || file.length() == 0) {
                 Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.download_not_available, "Please wait until it is fully downloaded in WhatsApp before trying again."), 1);
                 return;
             }
@@ -220,27 +223,6 @@ public class StatusDownload extends Feature {
             folderPath = "Status Media";
         }
         return Utils.getDestination(folderPath);
-    }
-
-    private File getFileFromRawStatus(Object fragmentInstance, int currentIndex, FMessageWpp fMessage) {
-        if (fragmentInstance == null || currentIndex < 0) return null;
-        try {
-            Class<?> fragmentClass = fragmentInstance.getClass();
-            if (fragmentClass.getName().endsWith("StatusPlaybackContactFragment")) {
-                java.lang.reflect.Field listStatusField = com.waenhancer.xposed.utils.ReflectionUtils.getFieldByExtendType(
-                        fragmentClass, List.class);
-                if (listStatusField != null) {
-                    List<?> rawList = (List<?>) listStatusField.get(fragmentInstance);
-                    if (rawList != null && currentIndex < rawList.size()) {
-                        Object rawStatusObj = rawList.get(currentIndex);
-                        return findNestedFile(rawStatusObj, new java.util.HashSet<>(), 0);
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        // Fallback: search the fMessage object itself just in case
-        return findNestedFile(fMessage.getObject(), new java.util.HashSet<>(), 0);
     }
 
     private File findNestedFile(Object object, java.util.Set<Object> visited, int depth) {

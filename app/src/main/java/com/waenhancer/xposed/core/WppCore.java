@@ -599,25 +599,37 @@ public class WppCore {
     }
 
     @NonNull
+    /** Saved state is independent of the display name, which can be empty or numeric. */
+    public static boolean isSavedContact(FMessageWpp.UserJid jid) {
+        if (jid == null) return false;
+        loadWADatabase();
+        if (mWaDatabase == null) return false;
+        String phone = jid.getPhoneRawString();
+        String lid = jid.getUserRawString();
+        return hasSavedRow(phone) || (lid != null && !lid.equals(phone) && hasSavedRow(lid));
+    }
+
+    private static boolean hasSavedRow(String jid) {
+        if (jid == null || jid.isEmpty()) return false;
+        try (var cursor = mWaDatabase.rawQuery(
+                "SELECT 1 FROM wa_contacts WHERE jid = ? AND raw_contact_id > 0 LIMIT 1",
+                new String[]{jid})) {
+            return cursor.moveToFirst();
+        } catch (android.database.sqlite.SQLiteException unavailable) {
+            return false;
+        }
+    }
+
     public static String getSContactName(FMessageWpp.UserJid userJid, boolean saveOnly) {
         loadWADatabase();
-        if (mWaDatabase == null || userJid == null)
-            return "";
-        String selection;
-        if (saveOnly) {
-            selection = "jid = ? AND raw_contact_id > 0";
-        } else {
-            selection = "jid = ?";
+        if (mWaDatabase == null || userJid == null) return "";
+        String rawJid = userJid.getPhoneRawString();
+        if (rawJid == null) return "";
+        String selection = saveOnly ? "jid = ? AND raw_contact_id > 0" : "jid = ?";
+        try (var cursor = mWaDatabase.query("wa_contacts", new String[]{"display_name"}, selection,
+                new String[]{rawJid}, null, null, null)) {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getString(0) : "";
         }
-        String name = null;
-        var rawJid = userJid.getPhoneRawString();
-        var cursor = mWaDatabase.query("wa_contacts", new String[]{"display_name"}, selection,
-                new String[]{rawJid}, null, null, null);
-        if (cursor.moveToFirst()) {
-            name = cursor.getString(0);
-            cursor.close();
-        }
-        return name == null ? "" : name;
     }
 
     @NonNull
@@ -625,15 +637,12 @@ public class WppCore {
         loadWADatabase();
         if (mWaDatabase == null || userJid.isNull())
             return "";
-        String name = null;
-        var rawJid = userJid.getPhoneRawString();
-        var cursor2 = mWaDatabase.query("wa_vnames", new String[]{"verified_name"}, "jid = ?",
-                new String[]{rawJid}, null, null, null);
-        if (cursor2.moveToFirst()) {
-            name = cursor2.getString(0);
-            cursor2.close();
+        String rawJid = userJid.getPhoneRawString();
+        if (rawJid == null) return "";
+        try (var cursor = mWaDatabase.query("wa_vnames", new String[]{"verified_name"}, "jid = ?",
+                new String[]{rawJid}, null, null, null)) {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getString(0) : "";
         }
-        return name == null ? "" : name;
     }
 
     public static Object getFMessageFromKey(Object messageKey) {

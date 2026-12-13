@@ -29,6 +29,7 @@ public class DownloadProfile extends Feature {
         super(classLoader, preferences);
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean saving = new java.util.concurrent.atomic.AtomicBoolean();
     private static final int MENU_ID_DOWNLOAD = 0x7EAD0002;
 
     @Override
@@ -83,41 +84,41 @@ public class DownloadProfile extends Feature {
 
                         var waContact = new WaContactWpp(fieldObj);
                         var userJid = waContact.getUserJid();
-                        ;
-                        
+                        if (userJid == null || userJid.isNull()) return true;
                         var file = waContact.getProfilePhoto();
-                        
-                        if (file == null || !file.exists()) {
-                            ;
+                        if (file == null || !file.isFile()) {
                             file = WppCore.getContactPhotoFile(userJid.getPhoneRawString());
                         }
-
-                        if (file == null || !file.exists()) {
-                            ;
-                            Utils.showToast("Error: Profile photo not found or not loaded yet", 1);
+                        if (file == null || !file.isFile() || file.length() == 0) {
+                            Utils.showToast("Profile photo not available", Toast.LENGTH_SHORT);
                             return true;
                         }
-                        
-                        ;
-
-                        String destPath;
+                        final var selectedFile = file;
+                        if (!saving.compareAndSet(false, true)) return true;
                         try {
-                            destPath = Utils.getDestination("Profile Photo");
-                        } catch (Exception e) {
-                            Utils.showToast(e.toString(), 1);
-                            return true;
+                            Utils.getExecutor().execute(() -> {
+                                try {
+                                    String path = Utils.getDestination("Profile Photo");
+                                    String name = Utils.generateName(userJid, "jpg");
+                                    if (TextUtils.isEmpty(Utils.copyFile(selectedFile, path, name))) {
+                                        Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(
+                                                Utils.getApplication(), R.string.saved_to, "Saved to: ") + path,
+                                                Toast.LENGTH_LONG);
+                                    } else {
+                                        saveFailed();
+                                    }
+                                } catch (Exception failure) {
+                                    saveFailed();
+                                } finally {
+                                    saving.set(false);
+                                }
+                            });
+                        } catch (RuntimeException rejected) {
+                            saving.set(false);
+                            saveFailed();
                         }
-
-                        var name = Utils.generateName(userJid, "jpg");
-                        var error = Utils.copyFile(file, destPath, name);
-                        if (TextUtils.isEmpty(error)) {
-                            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.saved_to, "Saved to: ") + destPath + name, Toast.LENGTH_LONG);
-                        } else {
-                            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.error_when_saving_try_again, "Error when saving: ") + " " + error, Toast.LENGTH_LONG);
-                        }
-                    } catch (Exception e) {
-                        XposedBridge.log(e);
-                        Utils.showToast("Error: " + e.getMessage(), 1);
+                    } catch (Exception failure) {
+                        saveFailed();
                     }
                     return true;
                 });
@@ -126,6 +127,12 @@ public class DownloadProfile extends Feature {
 
         XposedHelpers.findAndHookMethod(profileClass, "onCreateOptionsMenu", Menu.class, hooker);
         XposedHelpers.findAndHookMethod(profileClass, "onPrepareOptionsMenu", Menu.class, hooker);
+    }
+
+    private static void saveFailed() {
+        Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(
+                Utils.getApplication(), R.string.error_when_saving_try_again, "Error when saving, try again"),
+                Toast.LENGTH_LONG);
     }
 
     @NonNull

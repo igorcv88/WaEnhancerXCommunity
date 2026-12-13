@@ -56,7 +56,12 @@ public class CustomTime extends Feature {
                     }
                 }
 
-                var timestamp = (long) param.args[1];
+                if (param.args.length != 2 || param.hasThrowable()) return;
+                Object value = param.args[1];
+                long timestamp;
+                if (value instanceof Long millis) timestamp = millis;
+                else if (value instanceof java.util.Calendar calendar) timestamp = calendar.getTimeInMillis();
+                else return;
                 var date = new Date(timestamp);
                 var patternDefault = "HH:mm";
                 var patternSeconds = "HH:mm:ss";
