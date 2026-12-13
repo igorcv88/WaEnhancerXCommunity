@@ -2086,6 +2086,22 @@ public class Unobfuscator {
         });
     }
 
+    public synchronized static Field loadMessageEditTimestampField(ClassLoader loader) throws Exception {
+        return UnobfuscatorCache.getInstance().getField(loader, () -> {
+            var owner = loadCallerMessageEditMethod(loader).getReturnType();
+            var data = dexkit.getMethodData(loadMessageEditMethod(loader));
+            if (data == null) throw new NoSuchFieldException("Missing edit method metadata");
+            var references = new java.util.ArrayList<Field>();
+            for (var use : data.getUsingFields()) {
+                var field = use.getField();
+                if (owner.getName().equals(field.getClassName())) {
+                    references.add(field.getFieldInstance(loader));
+                }
+            }
+            return EditTimestampField.unique(owner, references);
+        });
+    }
+
     public synchronized static Method loadCallerMessageEditMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
             var methodData1 = dexkit.getMethodData(loadMessageEditMethod(loader));

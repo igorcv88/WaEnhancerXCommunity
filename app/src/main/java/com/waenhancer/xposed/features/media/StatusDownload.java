@@ -49,7 +49,7 @@ public class StatusDownload extends Feature {
                 }
             });
         } catch (Throwable t) {
-            XposedBridge.log("[WAEX] Error hooking StatusPlaybackActivity onCreate: " + t.getMessage());
+            XposedBridge.log("[WAEX] Error hooking StatusPlaybackActivity onCreate: " + t.getClass().getSimpleName());
         }
         var downloadStatus = new MenuStatusListener.OnMenuItemStatusListener() {
 
@@ -150,7 +150,7 @@ public class StatusDownload extends Feature {
                 String authority = Utils.getApplication().getPackageName() + ".fileprovider";
                 mediaUri = FileProvider.getUriForFile(Utils.getApplication(), authority, file);
             } catch (IllegalArgumentException e) {
-                XposedBridge.log("WAEX: FileProvider failed for " + file.getAbsolutePath() + ": " + e.getMessage());
+                XposedBridge.log("WAEX: FileProvider failed: " + e.getClass().getSimpleName());
                 mediaUri = Uri.fromFile(file);
             }
 
@@ -166,8 +166,8 @@ public class StatusDownload extends Feature {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             WppCore.getCurrentActivity().startActivity(intent);
         } catch (Throwable e) {
-            XposedBridge.log("WAEX: sharedStatus error: " + e.getMessage());
-            Utils.showToast(e.getMessage(), Toast.LENGTH_SHORT);
+            XposedBridge.log("WAEX: sharedStatus error: " + e.getClass().getSimpleName());
+            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(Utils.getApplication(), R.string.error_detected, "Error detected"), Toast.LENGTH_SHORT);
         }
     }
 
@@ -191,11 +191,11 @@ public class StatusDownload extends Feature {
                         Toast.LENGTH_SHORT);
             } else {
                 Utils.showToast(
-                        com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.error_when_saving_try_again, "Error when saving, try again") + ": " + error,
+                        com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.error_when_saving_try_again, "Error when saving, try again"),
                         Toast.LENGTH_SHORT);
             }
         } catch (Throwable e) {
-            Utils.showToast(e.getMessage(), Toast.LENGTH_SHORT);
+            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(Utils.getApplication(), R.string.error_detected, "Error detected"), Toast.LENGTH_SHORT);
         }
     }
 
@@ -373,7 +373,7 @@ public class StatusDownload extends Feature {
                 }
             }
         } catch (Exception e) {
-            XposedBridge.log("[WAEX] Error getMediaFile: " + e.getMessage());
+            XposedBridge.log("[WAEX] Error getMediaFile: " + e.getClass().getSimpleName());
         }
         return null;
     }

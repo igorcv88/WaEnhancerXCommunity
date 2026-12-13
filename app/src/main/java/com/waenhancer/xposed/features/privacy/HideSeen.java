@@ -533,7 +533,8 @@ public class HideSeen extends Feature {
         int mediaType = fMessage.getMediaType();
         boolean isHide = false;
 
-        if (shouldHideViewOnce(fMessage)) {
+        boolean unknown = ReceiptPolicy.suppressUnknownPlayed(mediaType, hideAudioSeen, hideOnceSeen, ghostMode);
+        if (unknown || shouldHideViewOnce(fMessage)) {
             param.setResult(null);
             isHide = true;
         } else if (shouldHideVoiceNote(mediaType)) {
@@ -547,7 +548,7 @@ public class HideSeen extends Feature {
                     key.remoteJid.getPhoneRawString(), key.messageID, MessageHistory.MessageType.MESSAGE_TYPE, false);
         }
 
-        handleViewOnceViewed(fMessage, key);
+        if (!unknown) handleViewOnceViewed(fMessage, key);
         HideSeenView.updateAllBubbleViews();
     }
 

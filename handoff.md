@@ -2,6 +2,15 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Selective upstream review (2026-12-13)
+
+Branch `audit/community-dec13` from 9198c51b, review only. [Commit inventory](docs/upstream-2026-12-13.csv) covers WaEnhancerX main..nightly (122), Waenhancer-Dev 6c4ee436 inclusive through 88f9e7dc (86, intentionally overlaps November ports), and both archived Mubashar commits. Entries are triage, not proof of parity. Symbols and same-name path hints come from first-parent patches and filename matching. Patch equivalents use stable patch IDs. Merge resolution and semantic duplicates still need review. ADAPTED refers to this branch, PRIOR_SCOPE only to the documented subset.
+
+- Dev4Mod bfcefa1b and Obegg 4823ecaa (GPL-3.0). Resolve a single referenced instance long instead of A00. Reject ambiguity at feature installation. Scope property 14447 to video and restore its previous state on installation failure.
+- TheKillerMax deb48b7f and 570366 (Apache-2.0). Independent Community implementations of unknown played protection and status failure redaction. No upstream files imported. Unknown type may withhold unrelated played receipts when any played privacy option is on. Known types retain existing policy.
+- Local checks passed: Java syntax, inventory (70 registrations, 2754 sites), 11 policy and selector tests via a temporary Java assertion runner, 5 migration tests and 16 compatibility tests (one skipped). Gradle distribution unreachable locally. See PR Actions for Android build, unit tests and lint.
+- Physical NOT_TESTED on both consumer builds (2.26.38.74 and 2.26.46.82). Verify edit chronology after restart, negative ambiguous field fixture, HD off/on plus rollback and actual frame cadence, status provider denial without paths in logs, and peer played state with audio/once/Ghost on and off across reconnect. No Business or new version claim. Next review unresolved JID and history collisions, pending status ownership and replaced APK cache recovery. Preserve current runtime, private storage and Glass.
+
 ## Media viewer redesign & View Once thumbnail integration (2026-12-11)
 
 - Viewer polish on the same branch and PR #185: the before/after menu references in the ignored `Handoff/` folder show an edge-flush black popup in Community and an inset charcoal surface in WhatsApp. The viewer theme now styles the existing anchored platform menu with rounded corners, exterior inset and row padding. Trash and restore keep their existing handlers for both photos and videos.
