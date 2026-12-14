@@ -13,6 +13,26 @@ public class EditTimestampFieldTest {
     }
     private long unrelated;
 
+    private static class Audited { int A00; long A01; long A02; }
+
+    @Test public void verifiedWriterUsesEditInsteadOfSenderTime() throws Exception {
+        var edit = Audited.class.getDeclaredField("A01");
+        var sender = Audited.class.getDeclaredField("A02");
+        assertEquals(edit, EditTimestampField.verifiedPair(Audited.class,
+                Arrays.asList(sender, Audited.class.getDeclaredField("A00"), edit, sender)));
+    }
+
+    @Test(expected = NoSuchFieldException.class)
+    public void sameNamesWithoutEvidenceRemainAmbiguous() throws Exception {
+        EditTimestampField.unique(Audited.class, Arrays.asList(Audited.class.getDeclaredFields()));
+    }
+
+    @Test(expected = NoSuchFieldException.class)
+    public void incompletePairRejectsSenderOnly() throws Exception {
+        EditTimestampField.verifiedPair(Audited.class, Arrays.asList(Audited.class.getDeclaredField("A02")));
+    }
+
+
     @Test public void acceptsRepeatedReferencesOnlyToTheSameCandidate() throws Exception {
         var target = Info.class.getDeclaredField("renamed");
         assertEquals(target, EditTimestampField.unique(Info.class, Arrays.asList(

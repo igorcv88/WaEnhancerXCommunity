@@ -2084,18 +2084,18 @@ public class Unobfuscator {
 
     public synchronized static Method loadMessageEditMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var method = findFirstMethodUsingStrings(loader, StringMatchType.Contains,
-                    "MessageEditInfoStore/insertEditInfo/missing");
-            if (method == null)
-                throw new RuntimeException("MessageEdit method not found");
-            return method;
+            var writers = dexkit.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .addUsingString("MessageEditInfoStore/insertEditInfo/missing", StringMatchType.Contains)));
+            if (writers.size() != 1) throw new NoSuchMethodException("No unique edit writer");
+            return writers.get(0).getMethodInstance(loader);
         });
     }
 
     public synchronized static Field loadMessageEditTimestampField(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getField(loader, () -> {
             var owner = loadCallerMessageEditMethod(loader).getReturnType();
-            var data = dexkit.getMethodData(loadMessageEditMethod(loader));
+            var writer = loadMessageEditMethod(loader);
+            var data = dexkit.getMethodData(writer);
             if (data == null) throw new NoSuchFieldException("Missing edit method metadata");
             var references = new java.util.ArrayList<Field>();
             for (var use : data.getUsingFields()) {
@@ -2104,55 +2104,31 @@ public class Unobfuscator {
                     references.add(field.getFieldInstance(loader));
                 }
             }
+            var app = Utils.getApplication();
+            if (app != null && "com.whatsapp".equals(app.getPackageName())
+                    && ConsumerDexProfile.verifiedEdit(app.getApplicationInfo().sourceDir, writer, owner)) {
+                return EditTimestampField.verifiedPair(owner, references);
+            }
             return EditTimestampField.unique(owner, references);
         });
     }
 
     public synchronized static Method loadCallerMessageEditMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var methodData1 = dexkit.getMethodData(loadMessageEditMethod(loader));
-            var FMessage = loadFMessageClass(loader);
-            var invokes = methodData1.getInvokes();
-            for (var methodData : invokes) {
-                if (methodData.isConstructor())
-                    continue;
-                var method = methodData.getMethodInstance(loader);
-                if (Modifier.isStatic(method.getModifiers()) &&
-                        method.getParameterCount() == 1 && method.getParameterTypes()[0].equals(FMessage) &&
-                        !method.getReturnType().isPrimitive()) {
-                    return methodData.getMethodInstance(loader);
+            var writer = dexkit.getMethodData(loadMessageEditMethod(loader));
+            if (writer == null) throw new NoSuchMethodException("Missing edit writer metadata");
+            var message = loadFMessageClass(loader);
+            var candidates = new java.util.HashSet<Method>();
+            for (var call : writer.getInvokes()) {
+                if (!call.isMethod() || !Modifier.isStatic(call.getModifiers())
+                        || call.getParamCount() != 1 || !message.getName().equals(call.getParamTypeNames().get(0))) continue;
+                var method = call.getMethodInstance(loader);
+                if (method.getParameterTypes()[0] == message && !method.getReturnType().isPrimitive()) {
+                    candidates.add(method);
                 }
             }
-            throw new RuntimeException("CallerMessageEdit method not found");
-        });
-    }
-
-    public synchronized static Method loadGetEditMessageMethod(ClassLoader loader) throws Exception {
-        return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var method = findFirstMethodUsingStrings(loader, StringMatchType.Contains,
-                    "MessageEditInfoStore/insertEditInfo/missing");
-            if (method == null)
-                throw new RuntimeException("GetEditMessage method not found");
-            var methodData = dexkit.getMethodData(DexSignUtil.getMethodDescriptor(method));
-            if (methodData == null)
-                throw new RuntimeException("GetEditMessage method not found");
-            var invokes = methodData.getInvokes();
-            for (var invoke : invokes) {
-                // pre 21.xx method
-                if (invoke.getParamTypes().isEmpty()
-                        && Objects.equals(invoke.getDeclaredClass(), methodData.getParamTypes().get(0))) {
-                    return invoke.getMethodInstance(loader);
-                }
-
-                // 21.xx+ method (static)
-                // 25.xx+ added additional type check
-                if (Modifier.isStatic(invoke.getMethodInstance(loader).getModifiers())
-                        && Objects.equals(invoke.getParamTypes().get(0), methodData.getParamTypes().get(0))
-                        && !Objects.equals(invoke.getParamTypes().get(0), invoke.getDeclaredClass())) {
-                    return invoke.getMethodInstance(loader);
-                }
-            }
-            throw new RuntimeException("GetEditMessage method not found");
+            if (candidates.size() != 1) throw new NoSuchMethodException("No unique edit info getter");
+            return candidates.iterator().next();
         });
     }
 
