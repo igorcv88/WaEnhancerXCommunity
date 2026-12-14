@@ -449,22 +449,22 @@ public class CustomPrivacy extends Feature {
 
     private void savePreferences(String number, String[] itemsKeys, boolean[] checkedItems, int alwaysTypingVal, int alwaysTypingTypeVal) {
         try {
-            JSONObject jsonObject = new JSONObject();
+            if (TextUtils.isEmpty(number) || WppCore.getPrivPrefs() == null) return;
+            // Merge against the current record. Never replace a malformed record with defaults.
+            String stored = WppCore.getPrivString(number + "_privacy", null);
+            JSONObject jsonObject = stored == null ? new JSONObject() : new JSONObject(stored);
             for (int i = 0; i < itemsKeys.length; i++) {
-                String globalKey = getGlobalKey(itemsKeys[i]);
-                if (globalKey.equals("call_privacy")) {
-                    if (Objects.equals(prefs.getString(globalKey, "0"), "1") != checkedItems[i])
-                        jsonObject.put(itemsKeys[i], checkedItems[i]);
-                } else {
-                    if (prefs.getBoolean(globalKey, false) != checkedItems[i])
-                        jsonObject.put(itemsKeys[i], checkedItems[i]);
-                }
+                String key = itemsKeys[i];
+                if (getDefaultPreference(getGlobalKey(key)) == checkedItems[i]) jsonObject.remove(key);
+                else jsonObject.put(key, checkedItems[i]);
             }
             jsonObject.put("AlwaysTyping", alwaysTypingVal);
             jsonObject.put("AlwaysTypingType", alwaysTypingTypeVal);
             WppCore.setPrivJSON(number + "_privacy", jsonObject);
         } catch (Exception e) {
-            Utils.showToast(e.getMessage(), Toast.LENGTH_SHORT);
+            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(
+                    Utils.getApplication(), R.string.error_when_saving_try_again, "Error when saving, try again"),
+                    Toast.LENGTH_SHORT);
         }
     }
 

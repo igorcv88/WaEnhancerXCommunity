@@ -48,12 +48,12 @@ public class ProviderSharedPreferences implements SharedPreferences {
         try {
             hydrateFromProvider();
         } catch (Throwable t) {
-            Utils.log("[WAEX] ProviderSharedPreferences: Hydration critical failure: " + t.getMessage());
+            Utils.log("[WAEX] ProviderSharedPreferences: Hydration critical failure: " + t.getClass().getSimpleName());
         }
         try {
             registerObserver();
         } catch (Throwable t) {
-            Utils.log("[WAEX] ProviderSharedPreferences: Observer registration critical failure: " + t.getMessage());
+            Utils.log("[WAEX] ProviderSharedPreferences: Observer registration critical failure: " + t.getClass().getSimpleName());
         }
     }
 
@@ -77,7 +77,7 @@ public class ProviderSharedPreferences implements SharedPreferences {
             );
             observerRegistered = true;
         } catch (Throwable e) {
-            Utils.log("[WAEX] ProviderSharedPreferences: Failed to register observer: " + e.getMessage());
+            Utils.log("[WAEX] ProviderSharedPreferences: Failed to register observer: " + e.getClass().getSimpleName());
             // No legacy-authority fallback: "com.waenhancer.hookprovider" belongs to the upstream
             // package, so observing it would cross an application trust boundary and could bind
             // this module's configuration to another app's exported provider.
@@ -275,7 +275,7 @@ public class ProviderSharedPreferences implements SharedPreferences {
             }
             hydrated = editor.commit();
         } catch (Exception e) {
-            android.util.Log.e("WAEX", "Hydration failed with exception: " + e.getMessage(), e);
+            Utils.log("[WAEX] Hydration failed: " + e.getClass().getSimpleName());
         }
     }
 
@@ -393,23 +393,6 @@ public class ProviderSharedPreferences implements SharedPreferences {
 
     @Nullable
     private Bundle callProvider(@NonNull String method, @Nullable Bundle extras) {
-        // Only this installation's own provider: legacy authorities belong to the upstream
-        // package and must not be probed from here.
-        String[] authorities = new String[] { BuildConfig.APPLICATION_ID + AUTHORITY_SUFFIX };
-        for (String authority : authorities) {
-            try {
-                Bundle result = context.getContentResolver().call(
-                        Uri.parse("content://" + authority),
-                        method,
-                        null,
-                        extras);
-                if (result != null) {
-                    return result;
-                }
-            } catch (Throwable e) {
-                android.util.Log.e("WAEX_ProviderSharedPrefs", "Call error (" + authority + "): " + e.getMessage(), e);
-            }
-        }
-        return null;
+        return HookProviderIpc.call(context, method, extras);
     }
 }

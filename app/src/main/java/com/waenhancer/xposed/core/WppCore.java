@@ -65,7 +65,9 @@ public class WppCore {
     public static android.content.SharedPreferences waePrefs;
     private static Object mStartUpConfig;
     private static Object mActionUser;
-    private static SQLiteDatabase mWaDatabase;
+    private static volatile SQLiteDatabase mWaDatabase;
+    private static final java.util.concurrent.atomic.AtomicBoolean openingContacts =
+            new java.util.concurrent.atomic.AtomicBoolean();
     public static BaseClient client;
     private static Object mCachedMessageStore;
     private static Class<?> mSettingsNotificationsClass;
@@ -428,15 +430,25 @@ public class WppCore {
     }
 
     public static void loadWADatabase() {
-        if (mWaDatabase != null)
-            return;
-        CompletableFuture.runAsync(() -> {
-            var dataDir = Utils.getApplication().getFilesDir().getParentFile();
-            var database = new File(dataDir, "databases/wa.db");
-            if (database.exists()) {
-                mWaDatabase = SQLiteDatabase.openDatabase(database.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
-            }
-        });
+        if (mWaDatabase != null || !openingContacts.compareAndSet(false, true)) return;
+        try {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    if (mWaDatabase != null) return;
+                    File database = new File(Utils.getAccountDataDir(), "databases/wa.db");
+                    if (database.isFile()) {
+                        mWaDatabase = SQLiteDatabase.openDatabase(database.getAbsolutePath(), null,
+                                SQLiteDatabase.OPEN_READONLY);
+                    }
+                } catch (RuntimeException unavailable) {
+                    // Retry on a later lookup. Never use another account's contacts.
+                } finally {
+                    openingContacts.set(false);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            openingContacts.set(false);
+        }
     }
 
     public static Activity getCurrentActivity() {
@@ -599,23 +611,21 @@ public class WppCore {
     }
 
     @NonNull
-    /** Saved state is independent of the display name, which can be empty or numeric. */
-    public static boolean isSavedContact(FMessageWpp.UserJid jid) {
+    /** ONLY_UNKNOWN needs a successful lookup. A cold or unavailable database proves nothing. */
+    public static boolean isConfirmedUnsaved(FMessageWpp.UserJid jid) {
         if (jid == null) return false;
         loadWADatabase();
-        if (mWaDatabase == null) return false;
-        String phone = jid.getPhoneRawString();
-        String lid = jid.getUserRawString();
-        return hasSavedRow(phone) || (lid != null && !lid.equals(phone) && hasSavedRow(lid));
-    }
-
-    private static boolean hasSavedRow(String jid) {
-        if (jid == null || jid.isEmpty()) return false;
-        try (var cursor = mWaDatabase.rawQuery(
-                "SELECT 1 FROM wa_contacts WHERE jid = ? AND raw_contact_id > 0 LIMIT 1",
-                new String[]{jid})) {
-            return cursor.moveToFirst();
-        } catch (android.database.sqlite.SQLiteException unavailable) {
+        var db = mWaDatabase;
+        if (db == null) return false;
+        try {
+            return ContactLookup.confirmedUnsaved(jid.getPhoneRawString(), jid.getUserRawString(), id -> {
+                try (var cursor = db.rawQuery(
+                        "SELECT 1 FROM wa_contacts WHERE jid = ? AND raw_contact_id > 0 LIMIT 1",
+                        new String[]{id})) {
+                    return cursor.moveToFirst();
+                }
+            });
+        } catch (RuntimeException unavailable) {
             return false;
         }
     }

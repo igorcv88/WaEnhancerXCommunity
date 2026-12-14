@@ -55,6 +55,17 @@ public class SecurityHarness {
   check(provider.call("put_preference",null,put("wallpaper","int",1))==null);check(provider.call("put_preference",null,put("wallpaper","boolean","false"))==null);check(provider.call("put_preference",null,put("unknown","string","bad"))==null);check(prefs.getBoolean("wallpaper",false));
   Map<?,?> visible=(Map<?,?>)provider.call("get_all_preferences",null,null).getSerializable("prefs");check(!visible.containsKey("tasker_secret")&&!visible.containsKey("release_channel"));
   android.app.Application host=new android.app.Application();host.resolver.provider=provider;host.resolver.unavailable=true;
+  check(!com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(host,"wallpaper",false));
+  check(host.resolver.closed==1 && host.resolver.calls==1);
+  host.resolver.unavailable=false;host.resolver.dead=true;
+  check(!com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(host,"wallpaper",false));
+  check(host.resolver.closed==2 && prefs.getBoolean("wallpaper",false));
+  host.resolver.dead=false;
+  check(com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(host,"wallpaper",false));
+  check(host.resolver.closed==4 && !prefs.getBoolean("wallpaper",true));
+  check(!com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(host,"tasker_secret",true));
+  check(com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(host,"wallpaper",true));
+  host.resolver.unavailable=true;
   var deferred=new com.waenhancer.xposed.bridge.client.DeferredProviderSharedPreferences();
   com.waenhancer.xposed.core.FeatureLoader.mApp=null;check(!deferred.getBoolean("wallpaper",false));
   com.waenhancer.xposed.core.FeatureLoader.mApp=host;check(!deferred.getBoolean("wallpaper",false));

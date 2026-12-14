@@ -3902,63 +3902,28 @@ public class Unobfuscator {
 
     public static Field loadWaContactGetWaNameField(ClassLoader classLoader) throws Exception {
         return UnobfuscatorCache.getInstance().getField(classLoader, () -> {
-            var waContact = loadWaContactClass(classLoader).getName();
-
-            // Strategy 1: Iterate over all methods matching the string
+            var contact = loadWaContactClass(classLoader);
+            Class<?> data = null;
             try {
-                var methods = dexkit.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().addUsingString("ContactManagerDatabase/updateContactWAName")));
-                if (!methods.isEmpty()) {
-                    for (var methodData : methods) {
-                        var usingFields = methodData.getUsingFields();
-                        for (var usingField : usingFields) {
-                            var field = usingField.getField();
-                            if (field.getClassName().equals(waContact)
-                                    && field.getType().getName().equals(String.class.getName())) {
-                                return field.getFieldInstance(classLoader);
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] updateContactWAName method search error: " + t.getMessage());
+                data = loadWaContactData(classLoader);
+            } catch (Exception noNestedData) {
+                // Direct contact layouts do not require a second owner.
             }
-
-            // Strategy 2: Fallback to searching ContactManagerDatabase/updateGroupInfo for any String fields of WaContact
-            try {
-                var methods = dexkit.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().addUsingString("ContactManagerDatabase/updateGroupInfo")));
-                if (!methods.isEmpty()) {
-                    for (var methodData : methods) {
-                        var usingFields = methodData.getUsingFields();
-                        for (var usingField : usingFields) {
-                            var field = usingField.getField();
-                            if (field.getClassName().equals(waContact)
-                                    && field.getType().getName().equals(String.class.getName())) {
-                                return field.getFieldInstance(classLoader);
-                            }
-                        }
-                    }
+            var candidates = new java.util.HashSet<Field>();
+            var methods = dexkit.findMethod(FindMethod.create().matcher(
+                    MethodMatcher.create().addUsingString("ContactManagerDatabase/updateContactWAName")));
+            for (var method : methods) {
+                for (var use : method.getUsingFields()) {
+                    var field = use.getField();
+                    if (!String.class.getName().equals(field.getType().getName())) continue;
+                    if (!contact.getName().equals(field.getClassName())
+                            && (data == null || !data.getName().equals(field.getClassName()))) continue;
+                    var candidate = field.getFieldInstance(classLoader);
+                    if (!Modifier.isStatic(candidate.getModifiers())) candidates.add(candidate);
                 }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] updateGroupInfo field search error: " + t.getMessage());
             }
-
-            // Strategy 3: Dynamic reflection fallback on WaContact class
-            try {
-                var clazz = loadWaContactClass(classLoader);
-                for (var f : clazz.getDeclaredFields()) {
-                    if (f.getType() == String.class
-                            && !java.lang.reflect.Modifier.isStatic(f.getModifiers())
-                            && java.lang.reflect.Modifier.isPublic(f.getModifiers())) {
-                        return f;
-                    }
-                }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] WaContact class reflection search error for field: " + t.getMessage());
-            }
-
-            throw new NoSuchMethodException("WaContactGetWaName field not found after trying all search strategies");
+            if (candidates.size() != 1) throw new NoSuchFieldException("No unique contact name field");
+            return candidates.iterator().next();
         });
     }
 

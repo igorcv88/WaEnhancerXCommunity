@@ -2,6 +2,22 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## PR #186 follow-up on audit/community-dec13 (2026-12-14 UTC)
+
+The [review register](docs/upstream-2026-12-13.csv) supersedes the initial December 13 triage. All 210 source SHAs have a disposition. ADAPTED counts upstream contributions, including overlapping contributions to one implementation. KEEP_LOCAL retains an intentional Community difference. EQUIVALENT covers only the behavior named in that row. MERGE_REVIEW counts merge nodes separately. Candidate paths are name matches, not the implementation inventory. Use the PR diff for actual changes. Each source link carries its original authorship and license. The implementation is Community Java, with no upstream binary or runtime import.
+
+- 7ba317a added APK loss recovery, inherited preference hooks, tab and timestamp fixes, status tap selection, preview cancellation, profile save admission, proximity lock handling and row-binding guards. Its Android checks passed. The follow-up changes contact lookup so that a cold or unavailable database does not count as proof of an unsaved caller. A call can ring while contacts are unavailable in ONLY_UNKNOWN mode. Explicit rules still take precedence for identified phone contacts.
+- The provider client closes unstable handles without replay. MenuHome requires acknowledged writes and matching reads before restart. Private contact editing retains unrelated JSON fields. Structural misses are cached for RecoverDeleteForMe, and an ambiguous contact display name cannot disable the other contact accessors. The companion updater verifies same-UID profile scope and stages a unique non-world-writable file. No new root operation or change to signature, digest or downgrade policy.
+- Local checks include the provider harness with failed acquisition, dead binder and denied secret writes, both database migration suites, Glass and composer regression scripts, inventory, anchor census and Java selector tests. Android results are attached to the exact head in GitHub Actions. All physical cases are NOT_TESTED. No new host approval.
+- Deferred technical work covers pending status transfer and temporary file ownership (71f2a15, 089cbf3), extra locked-chat surfaces (1027217, 05338d5), push-call DND (88ee06a) and 2.26.48 (c380b07). Obtain matched host fixtures for these paths. Current downloads require local host media. No alternate downloader, speculative push hook, or support-list change. Optional features such as Seen Trace, cross-clone export, extra Tasker broadcasts and theme replacement remain separate decisions.
+
+### Acceptance on 2.26.38.74 and 2.26.46.82
+
+1. Cold start and restart. Toggle Ghost, DND, Freeze and Hide Delivered individually. Confirm a failed provider write never restarts the host. Check saved numeric names, LID-only contacts, an unknown caller and calls during startup.
+2. Use synthetic direct/group messages and two consenting peers. Compare delivery, read, played and status after reconnect. Test repeated edits, revoke history, double taps after scrolling and rebind, and VO1 menu on first open.
+3. Open a preview, dismiss while loading, switch status before tapping Download and verify media identity. Check profile double taps, voice playback and call proximity, HD disabled and enabled, actual 60 FPS, the existing viewer and gallery.
+4. Verify explicit hidden Updates with IGStatus, Groups navigation and Glass. Test only a verified upgrade in a disposable work profile when testing the optional root updater. Never use a production downgrade as a test.
+
 ## Selective upstream review (2026-12-13)
 
 PR #186 on `audit/community-dec13` from 9198c51b, review only. [Commit inventory](docs/upstream-2026-12-13.csv) covers WaEnhancerX main..nightly (122), Waenhancer-Dev 6c4ee436 inclusive through 88f9e7dc (86, intentionally overlaps November ports), and both archived Mubashar commits. Entries are triage, not proof of parity. Symbols and same-name path hints come from first-parent patches and filename matching. Patch equivalents use stable patch IDs. Merge resolution and semantic duplicates still need review. ADAPTED refers to this branch, PRIOR_SCOPE only to the documented subset.

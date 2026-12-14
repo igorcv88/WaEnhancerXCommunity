@@ -102,6 +102,24 @@ STUBS['android/content/ContentResolver.java'] = STUBS['android/content/ContentRe
 STUBS['Harness.java'] = STUBS['Harness.java'].replace('check(binder.listFiles("/absent")!=null);', 'check(binder.createDir(new java.io.File(android.os.Environment.getExternalStoragePublicDirectory("Download"), "WhatsApp/Profile Photo").getPath()));')
 
 
+STUBS['android/content/ContentResolver.java'] = STUBS['android/content/ContentResolver.java'].replace(
+    'public volatile int calls;', '''public int closed;public boolean dead;
+    public ContentProviderClient acquireUnstableContentProviderClient(android.net.Uri uri) {
+        return new ContentProviderClient(this,uri);
+    }
+    public volatile int calls;''')
+STUBS['android/content/ContentProviderClient.java'] = '''package android.content;
+public class ContentProviderClient implements AutoCloseable {
+    final ContentResolver resolver;
+    final android.net.Uri uri;
+    ContentProviderClient(ContentResolver c,android.net.Uri u){resolver=c;uri=u;}
+    public android.os.Bundle call(String method,String arg,android.os.Bundle extras) throws android.os.RemoteException {
+        if(resolver.dead)throw new android.os.RemoteException();
+        return resolver.call(uri,method,arg,extras);
+    }
+    public void close(){resolver.closed++;}
+}'''
+
 class Runtime(unittest.TestCase):
     def test_actual_entrypoint_and_ipc(self):
         with tempfile.TemporaryDirectory() as td:
@@ -111,7 +129,7 @@ class Runtime(unittest.TestCase):
                 p=tmp/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(source);files.append(str(p))
             for name in ('AppOnlyScope.java','WppXposed.java','security/CallerAuthority.java',
                          'xposed/bridge/service/HookBinder.java','xposed/bridge/client/BaseClient.java',
-                         'xposed/bridge/client/ProviderClient.java','config/PreferenceSchema.java',
+                         'xposed/bridge/client/ProviderClient.java','xposed/bridge/client/HookProviderIpc.java','config/PreferenceSchema.java',
                          'security/BridgeFilePolicy.java','security/BridgePreferencePolicy.java',
                          'xposed/bridge/providers/HookProvider.java',
                          'xposed/bridge/client/ProviderSharedPreferences.java',

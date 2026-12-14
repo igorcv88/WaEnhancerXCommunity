@@ -124,7 +124,7 @@ public class CallPrivacy extends Feature {
         var phoneNumber = userJid.getPhoneNumber();
 
         if (phoneNumber == null) {
-            return type == PrivacyType.ONLY_UNKNOWN && !WppCore.isSavedContact(userJid);
+            return type == PrivacyType.ONLY_UNKNOWN && WppCore.isConfirmedUnsaved(userJid);
         }
 
         var customprivacy = CustomPrivacy.getJSON(phoneNumber);
@@ -140,7 +140,7 @@ public class CallPrivacy extends Feature {
         switch (type) {
             case ONLY_UNKNOWN:
                 if (customprivacy.optBoolean("BlockCall", false)) return true;
-                return !WppCore.isSavedContact(userJid);
+                return WppCore.isConfirmedUnsaved(userJid);
             case BACKLIST:
                 if (customprivacy.optBoolean("BlockCall", false)) return true;
                 var callBlockList = prefs.getString("call_block_contacts", "[]");
