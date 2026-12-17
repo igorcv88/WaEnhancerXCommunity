@@ -142,8 +142,8 @@
     <string name="default_color">Imposta il colore #00000000 come predefinito</string>
     <string name="enable_confirmation_to_send_sticker">Conferma prima di inviare sticker</string>
     <string name="enable_confirmation_to_send_sticker_sum">Mostra una finestra di dialogo prima di inviare gli sticker</string>
-    <string name="increase_video_size_limit">Aumenta Limite Dimensione Video (MB)</string>
-    <string name="increase_video_size_limit_sum">Aumenta il limite dimensione video a 200MB</string>
+    <string name="increase_video_size_limit">Budget di dimensione del video HD (MB)</string>
+    <string name="increase_video_size_limit_sum">File più grande che un invio in HD può produrre. I video lunghi ricevono un bitrate più basso per rientrare; il video non viene mai tagliato e quelli che già rientrano mantengono la qualità originale. Valori oltre circa 190 MB possono essere rifiutati dal server su account senza caricamento in qualità originale.</string>
     <string name="send_video_in_real_resolution">Invia video in risoluzione originale</string>
     <string name="send_video_in_real_resolution_sum">Invia i video in risoluzione originale per Stato, Gruppi e Chat</string>
     <string name="send_video_in_60fps">Invia video in 60fps</string>

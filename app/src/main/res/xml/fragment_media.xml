@@ -153,12 +153,13 @@
         app:title="@string/title_video">
 
         <com.waenhancer.preference.FloatSeekBarPreference
-            android:defaultValue="60"
+            android:defaultValue="160"
             app:key="video_limit_size"
-            app:maxValue="90"
-            app:minValue="30"
+            app:maxValue="1800"
+            app:minValue="100"
+            app:summary="@string/increase_video_size_limit_sum"
             app:title="@string/increase_video_size_limit"
-            app:valueSpacing="10" />
+            app:valueSpacing="20" />
 
         <rikka.material.preference.MaterialSwitchPreference
             app:key="videoquality"

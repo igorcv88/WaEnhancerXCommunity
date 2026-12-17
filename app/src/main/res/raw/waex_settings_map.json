@@ -1246,12 +1246,12 @@
               "key": "video_limit_size",
               "type": "slider",
               "value_type": "float",
-              "default": 60.0,
-              "title": "Increase Video Size Limit (MB)",
-              "summary": "",
-              "min": 30,
-              "max": 90,
-              "step": 10
+              "default": 160.0,
+              "title": "HD video size budget (MB)",
+              "summary": "Largest file an HD send may produce. Long clips get a lower bitrate to fit; videos are never cut, and clips that already fit keep their source quality. Values above about 190 MB may be refused by the server on accounts without original-quality uploads.",
+              "min": 100,
+              "max": 1800,
+              "step": 20
             },
             {
               "key": "videoquality",

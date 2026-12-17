@@ -1,0 +1,90 @@
+package com.waenhancer.xposed.features.media;
+
+/**
+ * Pure decisions for the final send spec on the audited WhatsApp 2.26.46.82 host (no Android or
+ * host types, so every rule is unit-tested). {@link VerifiedSendSpec} applies them to the spec that
+ * the transcode job actually carries.
+ *
+ * <p>Size: the file budget is spent on the clip's real (trimmed or full) duration. The bitrate it
+ * yields is the <em>delivered</em> video bitrate; the encoder request is lowered by the measured
+ * overshoot at configure time ({@link #encoderRequestCap}), so the file lands on the budget instead
+ * of 24% above it.</p>
+ *
+ * <p>Resolution: {@code Ru1.A05} snaps the edge to the host classes 640/848/1280/1920/3840 (3840
+ * only with allow2160p), so the choice is 1080p or 2160p. 2160p is used only when the selected
+ * encoder can run it at the target frame rate (fluidity first) and the delivered bitrate still
+ * gives enough bits per pixel; otherwise 1080p at the same bitrate looks better.</p>
+ */
+final class VideoSendPolicy {
+    /** Observed on c2.qti.avc.encoder (VBR): requested 20.4 Mbps, delivered 25.2 Mbps. */
+    static final double ENCODER_OVERSHOOT = 1.24;
+    /** Reserved for the AAC track (host assumes 96 kbps; sources up to 160 kbps are kept). */
+    static final int AUDIO_RESERVE_BPS = 160_000;
+    /** MP4 container and index overhead. */
+    static final double CONTAINER_HEADROOM = 0.98;
+    static final int MIN_VIDEO_BPS = 1_000_000;
+    static final int MAX_VIDEO_BPS = 200_000_000;
+    static final int EDGE_1080P = 1920;
+    static final int EDGE_2160P = 3840;
+    /** Below this, 2160p is softer than 1080p at the same bitrate (AVC, bits per pixel per frame). */
+    static final double MIN_BPP_2160P = 0.05;
+
+    private VideoSendPolicy() {}
+
+    /** Duration the encode covers, mirroring {@code 8hD.A02}: a trim range wins over the full clip. */
+    static long effectiveDurationMs(long fullMs, long startMs, long endMs) {
+        boolean trimmed = startMs > 0 || (endMs > 0 && (fullMs <= 0 || endMs < fullMs));
+        if (!trimmed) return Math.max(0, fullMs);
+        if (endMs > startMs) return endMs - startMs;
+        return fullMs > startMs ? fullMs - startMs : 0;
+    }
+
+    /** Delivered video bitrate that keeps the whole file inside the budget; 0 when unknown. */
+    static int videoBitrateBps(int budgetMib, long durationMs) {
+        if (budgetMib <= 0 || durationMs <= 0 || durationMs > 24L * 3600_000L) return 0;
+        double totalBps = budgetMib * 1048576.0 * 8.0 * CONTAINER_HEADROOM * 1000.0 / durationMs;
+        double video = totalBps - AUDIO_RESERVE_BPS;
+        return (int) Math.max(MIN_VIDEO_BPS, Math.min(MAX_VIDEO_BPS, video));
+    }
+
+    /** Raw-upload size check ({@code fileBytes / 1e6 > limit}): the budget in decimal MB. */
+    static int limitMb(int budgetMib) {
+        return (int) Math.max(1, Math.floor(budgetMib * 1048576.0 / 1_000_000.0));
+    }
+
+    /** Video encoder support for a displayed size at a frame rate. */
+    interface Support {
+        boolean supports(int width, int height, int fps);
+    }
+
+    /**
+     * Max edge for {@code Ru1.A05}. {@code width}/{@code height} are the displayed (rotated) source
+     * size; {@code sourceBps} is 0 when unknown.
+     */
+    static int maxEdge(int width, int height, int videoBps, long sourceBps, int fps,
+                       boolean realResolution, Support support) {
+        int longEdge = Math.max(width, height);
+        if (longEdge <= 0) return EDGE_1080P;
+        if (realResolution && longEdge > EDGE_1080P && fps > 0) {
+            double scale = Math.min(1.0, (double) EDGE_2160P / longEdge);
+            int w = even(width * scale), h = even(height * scale);
+            long delivered = sourceBps > 0 ? Math.min(videoBps, sourceBps) : videoBps;
+            double bpp = delivered / ((double) w * h * fps);
+            if (bpp >= MIN_BPP_2160P && (support == null || support.supports(w, h, fps))) {
+                return Math.min(longEdge, EDGE_2160P);
+            }
+        }
+        return Math.min(longEdge, EDGE_1080P);
+    }
+
+    /** Encoder request that delivers {@code baselineBps}; never raises the host's request. */
+    static int encoderRequestCap(int baselineBps, int hostRequestBps) {
+        if (baselineBps <= 0 || hostRequestBps <= 0) return hostRequestBps;
+        return Math.min(hostRequestBps, (int) (baselineBps / ENCODER_OVERSHOOT));
+    }
+
+    private static int even(double value) {
+        int v = (int) Math.round(value);
+        return Math.max(2, v - (v & 1));
+    }
+}

@@ -142,8 +142,8 @@
     <string name="default_color">Farbe #00000000 als Standardfarbe setzen</string>
     <string name="enable_confirmation_to_send_sticker">Bestätigung vor dem Senden des Stickers</string>
     <string name="enable_confirmation_to_send_sticker_sum">Eine Bestätigung wird vor dem Senden des Stickers angezeigt</string>
-    <string name="increase_video_size_limit">Limit für Videogröße (MB) erhöhen</string>
-    <string name="increase_video_size_limit_sum">Videogrößenlimit auf 200MB erhöhen</string>
+    <string name="increase_video_size_limit">Größenbudget für HD-Videos (MB)</string>
+    <string name="increase_video_size_limit_sum">Größte Datei, die ein HD-Versand erzeugen darf. Lange Clips erhalten eine niedrigere Bitrate, damit sie passen; Videos werden nie gekürzt, und Clips, die bereits passen, behalten ihre Originalqualität. Werte über etwa 190 MB kann der Server bei Konten ohne Original-Qualität-Upload ablehnen.</string>
     <string name="send_video_in_real_resolution">Videos in Originalauflösung senden</string>
     <string name="send_video_in_real_resolution_sum">Senden Sie Videos in Originalauflösung für Status, Gruppen oder Chats</string>
     <string name="send_video_in_60fps">Videos in 60 fps senden</string>
