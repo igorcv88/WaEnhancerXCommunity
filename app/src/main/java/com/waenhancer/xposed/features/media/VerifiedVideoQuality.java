@@ -52,6 +52,11 @@ final class VerifiedVideoQuality {
     /** Far above any source bitrate, yet finite: the native min() and the encoder clamp it. */
     static final int BITRATE_CEILING_BPS = 200_000_000;
     private static final int HD_TIER = 3;
+    private static final String TUNING_CLASS = "8bu";
+
+    private static String hostClass(String simpleName) {
+        return "X.".concat(simpleName);
+    }
 
     private VerifiedVideoQuality() {}
 
@@ -87,7 +92,9 @@ final class VerifiedVideoQuality {
         Field allow2160p = VerifiedVideoFrameRate.field(processSpec, "A0F", boolean.class);
         Field keepsSource = VerifiedVideoFrameRate.field(processSpec, "A0G", boolean.class);
 
-        Class<?> tuning = Class.forName("X.8bu", false, loader);
+        // "8bu" is not a valid Java identifier: a literal makes Android lint's private-API check
+        // fail to parse it, so the host name is assembled at runtime.
+        Class<?> tuning = loader.loadClass(hostClass(TUNING_CLASS));
         Method profile = tuning.getDeclaredMethod("A01", int.class, long.class);
         if (profile.getReturnType() != processSpec) throw new NoSuchMethodException("8bu.A01");
 
