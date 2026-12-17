@@ -1246,11 +1246,11 @@
               "key": "video_limit_size",
               "type": "slider",
               "value_type": "float",
-              "default": 60.0,
-              "title": "Increase Video Size Limit (MB)",
-              "summary": "",
-              "min": 30,
-              "max": 90,
+              "default": 160.0,
+              "title": "Maximum HD video size (MB)",
+              "summary": "Longer videos are compressed more to fit this size. Highest: 160 MB.",
+              "min": 90,
+              "max": 160,
               "step": 10
             },
             {

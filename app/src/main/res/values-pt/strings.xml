@@ -142,8 +142,8 @@
     <string name="default_color">Definir cor #00000000 para cor padrão</string>
     <string name="enable_confirmation_to_send_sticker">Confirmar antes de enviar figurinha</string>
     <string name="enable_confirmation_to_send_sticker_sum">Mostre uma caixa de diálogo antes de enviar a figurinha</string>
-    <string name="increase_video_size_limit">Aumentar o limite de tamanho do vídeo (MB)</string>
-    <string name="increase_video_size_limit_sum">Aumente o limite de tamanho do vídeo para 200 MB</string>
+    <string name="increase_video_size_limit">Tamanho máximo do vídeo em HD (MB)</string>
+    <string name="increase_video_size_limit_sum">Vídeos mais longos são comprimidos mais para caber neste tamanho. Máximo: 160 MB.</string>
     <string name="send_video_in_real_resolution">Enviar vídeo em resolução real</string>
     <string name="send_video_in_real_resolution_sum">Envie vídeos em resolução real para status, grupos e conversas.</string>
     <string name="send_video_in_60fps">Enviar vídeo em 60 FPS</string>

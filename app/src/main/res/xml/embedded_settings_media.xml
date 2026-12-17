@@ -52,10 +52,11 @@
             app:title="@string/download_video_note" />
 
         <com.waenhancer.preference.FloatSeekBarPreference
-            android:defaultValue="60"
+            android:defaultValue="160"
             app:key="video_limit_size"
-            app:maxValue="90"
-            app:minValue="30"
+            app:maxValue="160"
+            app:minValue="90"
+            app:summary="@string/increase_video_size_limit_sum"
             app:title="@string/increase_video_size_limit"
             app:valueSpacing="10" />
 

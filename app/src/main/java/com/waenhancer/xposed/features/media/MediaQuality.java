@@ -49,12 +49,11 @@ public class MediaQuality extends Feature {
     public void doHook() throws Exception {
         var videoQuality = prefs.getBoolean("videoquality", false);
         var imageQuality = prefs.getBoolean("imagequality", false);
-        var maxSize = Math.max((int) prefs.getFloat("video_limit_size", 60), 90);
+        var budgetMib = VerifiedVideoBudget.budgetMib(
+                prefs.getFloat("video_limit_size", VerifiedVideoBudget.MAX_BUDGET_MIB));
         var realResolution = prefs.getBoolean("video_real_resolution", false);
 
-        // Disable manual calculation ProcessMediaQuality
         hostPropsOrDegraded();
-        Others.propsBoolean.put(14447, false);
 
         // Enable Media Quality selection for Stories with dual fallback
         enableMediaQualityForStories();
@@ -64,127 +63,41 @@ public class MediaQuality extends Feature {
         if (videoQuality) {
             HookTransaction video = new HookTransaction();
             try {
+                // 5549 only feeds the status HD option; 14447 selects the host's native profile
+                // path (8hD.A02). Both stay inside the video gate so that turning HD off restores
+                // the native behavior of every other feature.
                 Others.propsBoolean.put(5549, true);
                 video.onRollback(() -> Others.propsBoolean.remove(5549));
-
-                EncoderVideoCapabilities encoderVideoCapabilities = getPreferredEncoderCapabilities(VIDEO_MIME_AVC);
-                if (encoderVideoCapabilities == null) {
-                    encoderVideoCapabilities = getPreferredEncoderCapabilities(VIDEO_MIME_HEVC);
-                }
-                final EncoderVideoCapabilities finalEncoderVideoCapabilities = encoderVideoCapabilities;
+                Others.propsBoolean.put(14447, false);
+                video.onRollback(() -> Others.propsBoolean.remove(14447));
 
                 var ProcessVideoQualityClass = Unobfuscator.loadProcessVideoQualityClass(classLoader);
-                var processVideoQualityFields = Unobfuscator.getAllMapFields(ProcessVideoQualityClass);
-
-                video.hookAllConstructors(ProcessVideoQualityClass, new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        var processVideoQuality = param.thisObject;
-                        var fieldvideoMaxBitrate = processVideoQualityFields.get("videoMaxBitrate");
-                        var fieldvideoMaxEdge = processVideoQualityFields.get("videoMaxEdge");
-                        var fieldvideoLimitMb = processVideoQualityFields.get("videoLimitMb");
-                        var fieldVideoBitrateMode = processVideoQualityFields.get("videoBitrateMode");
-                        if (fieldvideoLimitMb != null) {
-                            fieldvideoLimitMb.setInt(processVideoQuality, maxSize);
-                        }
-                        if (fieldvideoMaxEdge != null) {
-                            fieldvideoMaxEdge.setInt(processVideoQuality, 3840);
-                        }
-                        if (fieldvideoMaxBitrate != null) {
-                            int bitrateBps = 24000 * 1000;
-                            fieldvideoMaxBitrate.setInt(processVideoQuality, bitrateBps);
-                        }
-                        if (fieldVideoBitrateMode != null && finalEncoderVideoCapabilities != null && finalEncoderVideoCapabilities.supportsCBR()) {
-                            try {
-                                fieldVideoBitrateMode.set(processVideoQuality, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-                            } catch (Throwable t) {
-                                logDebug("Unable to apply CBR bitrate mode", t);
-                            }
-                        }
-                    }
-                });
-
                 var videoMethod = Unobfuscator.loadMediaQualityVideoMethod2(classLoader);
-                /* Log removed */
+                final String apkPath = com.waenhancer.xposed.utils.Utils.getApplication()
+                        .getApplicationInfo().sourceDir;
 
-                var mediaFields = Unobfuscator.loadMediaQualityOriginalVideoFields(classLoader);
-                var mediaTranscodeParams = Unobfuscator.loadMediaQualityVideoFields(classLoader);
-
-
-
-                video.hook(videoMethod, new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        if (param.hasThrowable()) return;
-                        var resizeVideo = param.getResult();
-                        if (resizeVideo == null) return;
-                        boolean isHighResolution;
-                        boolean isEnum = false;
-                        var enumObj = ReflectionUtils.getArg(param.args, Enum.class, 0);
-                        var intParams = ReflectionUtils.findInstancesOfType(param.args, Integer.class);
-                        if (enumObj != null) {
-                            isEnum = true;
-                            var hightResolution = Enum.valueOf((Class<Enum>) enumObj.getClass(), "RESOLUTION_1080P");
-                            isHighResolution = hightResolution == enumObj;
-                        } else {
-                            // 2.26.33 can move the resolution slot; never auto-unbox a fixed index.
-                            Integer resolutionArg = HostArgCompat.numberAt(param.args, 1) instanceof Integer
-                                    ? (Integer) param.args[1]
-                                    : (intParams.isEmpty() ? null : intParams.get(0).second);
-                            if (resolutionArg == null) return;
-                            isHighResolution = resolutionArg == 3;
-                        }
-                        if (isHighResolution) {
-
-                            if (realResolution) {
-                                int width;
-                                int height;
-                                int rotationAngle;
-
-                                if (mediaFields.isEmpty()) {
-                                    if (isEnum) {
-                                        width = intParams.get(intParams.size() - 3).second;
-                                        height = intParams.get(intParams.size() - 2).second;
-                                        rotationAngle = intParams.get(intParams.size() - 1).second;
-                                    } else {
-                                        JSONObject mediaFields = (JSONObject) XposedHelpers.callMethod(param.args[0], "A00");
-                                        width = mediaFields.getInt("widthPx");
-                                        height = mediaFields.getInt("heightPx");
-                                        rotationAngle = mediaFields.getInt("rotationAngle");
-                                    }
-                                } else {
-                                    width = mediaFields.get("widthPx").getInt(param.args[0]);
-                                    height = mediaFields.get("heightPx").getInt(param.args[0]);
-                                    rotationAngle = mediaFields.get("rotationAngle").getInt(param.args[0]);
-                                }
-                                var targetWidthField = mediaTranscodeParams.get("targetWidth");
-                                var targetHeightField = mediaTranscodeParams.get("targetHeight");
-
-                                var inverted = rotationAngle == 90 || rotationAngle == 270;
-
-                                int targetWidth = inverted ? height : width;
-                                int targetHeight = inverted ? width : height;
-
-                                var sanitizedTargetSize = sanitizeVideoSize(targetWidth, targetHeight, finalEncoderVideoCapabilities);
-                                if (sanitizedTargetSize != null) {
-                                    if (targetWidthField != null) {
-                                        targetWidthField.setInt(resizeVideo, sanitizedTargetSize.first);
-                                    }
-                                    if (targetHeightField != null) {
-                                        targetHeightField.setInt(resizeVideo, sanitizedTargetSize.second);
-                                    }
-                                }
-
-                            }
-                        }
+                if (isVerifiedVideoHost(apkPath)) {
+                    // A contract mismatch on the audited host keeps the native size policy.
+                    HookTransaction budgetHooks = new HookTransaction();
+                    try {
+                        VerifiedVideoBudget.install(budgetHooks, classLoader, ProcessVideoQualityClass,
+                                budgetMib, realResolution);
+                        video.adopt(budgetHooks);
+                        XposedBridge.log("[WAEX] MediaQuality verified size policy installed budget="
+                                + budgetMib + "MiB realResolution=" + realResolution);
+                    } catch (Throwable failure) {
+                        budgetHooks.rollback();
+                        diagnosticDegraded();
+                        XposedBridge.log("[WAEX] MediaQuality size policy unavailable: "
+                                + failure.getClass().getSimpleName() + ": " + failure.getMessage());
                     }
-                });
+                } else {
+                    installLegacyVideoPolicy(video, ProcessVideoQualityClass, videoMethod, realResolution);
+                }
                 if (prefs.getBoolean("video_maxfps", false)) {
                     HookTransaction fpsHooks = new HookTransaction();
                     try {
-                        VerifiedVideoFrameRate.install(fpsHooks, classLoader,
-                                com.waenhancer.xposed.utils.Utils.getApplication()
-                                        .getApplicationInfo().sourceDir,
+                        VerifiedVideoFrameRate.install(fpsHooks, classLoader, apkPath,
                                 ProcessVideoQualityClass, videoMethod);
                         video.adopt(fpsHooks);
                         XposedBridge.log("[WAEX] MediaQuality verified FPS profile installed");
@@ -250,6 +163,115 @@ public class MediaQuality extends Feature {
             for (int i = 1; i < failures.size(); i++) first.addSuppressed(failures.get(i));
             throw first instanceof Exception ? (Exception) first : new IllegalStateException(first);
         }
+    }
+
+    private boolean isVerifiedVideoHost(String apkPath) {
+        try {
+            VerifiedVideoFrameRate.verifyHost(apkPath);
+            return true;
+        } catch (Throwable unverified) {
+            XposedBridge.log("[WAEX] MediaQuality: host DEX profile not verified; using the legacy "
+                    + "size policy (" + unverified.getMessage() + ")");
+            return false;
+        }
+    }
+
+    /**
+     * Pre-2.26.46.82 behavior for hosts without an audited profile: names are mapped from the
+     * host's toString() and the size limit stays at its historical effective value. No bitrate
+     * mode is forced: the encoder choice and its CBR support are the host's to decide.
+     */
+    private void installLegacyVideoPolicy(HookTransaction video, Class<?> processVideoQualityClass,
+                                          Method videoMethod, boolean realResolution) throws Exception {
+        final int legacyLimitMb = 90;
+        EncoderVideoCapabilities encoderVideoCapabilities = getPreferredEncoderCapabilities(VIDEO_MIME_AVC);
+        if (encoderVideoCapabilities == null) {
+            encoderVideoCapabilities = getPreferredEncoderCapabilities(VIDEO_MIME_HEVC);
+        }
+        final EncoderVideoCapabilities finalEncoderVideoCapabilities = encoderVideoCapabilities;
+        var processVideoQualityFields = Unobfuscator.getAllMapFields(processVideoQualityClass);
+
+        video.hookAllConstructors(processVideoQualityClass, new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                var processVideoQuality = param.thisObject;
+                var fieldvideoMaxBitrate = processVideoQualityFields.get("videoMaxBitrate");
+                var fieldvideoMaxEdge = processVideoQualityFields.get("videoMaxEdge");
+                var fieldvideoLimitMb = processVideoQualityFields.get("videoLimitMb");
+                if (fieldvideoLimitMb != null) {
+                    fieldvideoLimitMb.setInt(processVideoQuality, legacyLimitMb);
+                }
+                if (fieldvideoMaxEdge != null) {
+                    fieldvideoMaxEdge.setInt(processVideoQuality, 3840);
+                }
+                if (fieldvideoMaxBitrate != null) {
+                    fieldvideoMaxBitrate.setInt(processVideoQuality, 24000 * 1000);
+                }
+            }
+        });
+
+        var mediaFields = Unobfuscator.loadMediaQualityOriginalVideoFields(classLoader);
+        var mediaTranscodeParams = Unobfuscator.loadMediaQualityVideoFields(classLoader);
+        video.hook(videoMethod, new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                if (param.hasThrowable()) return;
+                var resizeVideo = param.getResult();
+                if (resizeVideo == null) return;
+                boolean isHighResolution;
+                boolean isEnum = false;
+                var enumObj = ReflectionUtils.getArg(param.args, Enum.class, 0);
+                var intParams = ReflectionUtils.findInstancesOfType(param.args, Integer.class);
+                if (enumObj != null) {
+                    isEnum = true;
+                    var hightResolution = Enum.valueOf((Class<Enum>) enumObj.getClass(), "RESOLUTION_1080P");
+                    isHighResolution = hightResolution == enumObj;
+                } else {
+                    // 2.26.33 can move the resolution slot; never auto-unbox a fixed index.
+                    Integer resolutionArg = HostArgCompat.numberAt(param.args, 1) instanceof Integer
+                            ? (Integer) param.args[1]
+                            : (intParams.isEmpty() ? null : intParams.get(0).second);
+                    if (resolutionArg == null) return;
+                    isHighResolution = resolutionArg == 3;
+                }
+                if (isHighResolution && realResolution) {
+                    int width;
+                    int height;
+                    int rotationAngle;
+
+                    if (mediaFields.isEmpty()) {
+                        if (isEnum) {
+                            width = intParams.get(intParams.size() - 3).second;
+                            height = intParams.get(intParams.size() - 2).second;
+                            rotationAngle = intParams.get(intParams.size() - 1).second;
+                        } else {
+                            JSONObject mediaFields = (JSONObject) XposedHelpers.callMethod(param.args[0], "A00");
+                            width = mediaFields.getInt("widthPx");
+                            height = mediaFields.getInt("heightPx");
+                            rotationAngle = mediaFields.getInt("rotationAngle");
+                        }
+                    } else {
+                        width = mediaFields.get("widthPx").getInt(param.args[0]);
+                        height = mediaFields.get("heightPx").getInt(param.args[0]);
+                        rotationAngle = mediaFields.get("rotationAngle").getInt(param.args[0]);
+                    }
+                    var targetWidthField = mediaTranscodeParams.get("targetWidth");
+                    var targetHeightField = mediaTranscodeParams.get("targetHeight");
+                    var inverted = rotationAngle == 90 || rotationAngle == 270;
+                    int targetWidth = inverted ? height : width;
+                    int targetHeight = inverted ? width : height;
+                    var sanitizedTargetSize = sanitizeVideoSize(targetWidth, targetHeight, finalEncoderVideoCapabilities);
+                    if (sanitizedTargetSize != null) {
+                        if (targetWidthField != null) {
+                            targetWidthField.setInt(resizeVideo, sanitizedTargetSize.first);
+                        }
+                        if (targetHeightField != null) {
+                            targetHeightField.setInt(resizeVideo, sanitizedTargetSize.second);
+                        }
+                    }
+                }
+            }
+        });
     }
 
     @Nullable

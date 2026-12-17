@@ -142,8 +142,8 @@
     <string name="default_color">Définir la couleur #00000000 sur la couleur par défaut</string>
     <string name="enable_confirmation_to_send_sticker">Confirmation avant d\'envoyer l\'autocollant</string>
     <string name="enable_confirmation_to_send_sticker_sum">Afficher une boîte de dialogue avant d\'envoyer l\'autocollant</string>
-    <string name="increase_video_size_limit">Increase Video Size Limit (MB)</string>
-    <string name="increase_video_size_limit_sum">Increase Video size limit to 200MB</string>
+    <string name="increase_video_size_limit">Taille maximale des vidéos HD (Mo)</string>
+    <string name="increase_video_size_limit_sum">Les vidéos plus longues sont davantage compressées pour respecter cette taille. Maximum : 160 Mo.</string>
     <string name="send_video_in_real_resolution">Envoyer une vidéo en résolution réelle</string>
     <string name="send_video_in_real_resolution_sum">Envoyer une vidéo en résolution réelle pour le statut, le groupe et les discussions</string>
     <string name="send_video_in_60fps">Envoyer une vidéo à 60fps</string>
