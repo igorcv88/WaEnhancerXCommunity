@@ -2,6 +2,15 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## HD video quality, revision 4: the final spec (2026-12-17)
+
+- Same branch/PR #191. Trigger: `Handoff/WAEX_MEDIAQUALITY_DIAG2.log` (rev 5cabffd4) still showed 478x850 @1.6 Mbps and 720x1280 @3 Mbps although the tier hook ran.
+- Root cause (static, from the existing decompile in the session scratchpad `726023299275/scratchpad/fb6`): the encoder reads the transcode job's final spec (`7nl.A06()` in `PlayableMediaProcessor`), not the `8bu.A01` tier profile. The 478p encode is the Jarvis quality selector in `8hD.A02` (`new 8oA` from its ladder, `videoShortEdge=478`); the 720p one is the `8hD.A01(7)` shortcut. The tier profile only fed the picker/estimates. Details: `docs/VIDEO_SIZE_POLICY_2.26.46.82.md`, "Revision 4".
+- Change: `VerifiedSendSpec` (hooks `8hD.A02` after, the `7nj/7nk/7ni` job constructors as backstop, `Rud.A02` inside `SKU/SKW.Cwu` for the overshoot cap, and a `Ru1.A05` resolution probe) applying the pure `VideoSendPolicy`: duration-based delivered bitrate, `keepsSourceBitrate`, short edge 0, 1080p/2160p class by encoder fps support and bits per pixel, limit = budget in MB, encoder request `min(host, baseline/1.24)`. Installed in the same transaction as the HD profile (any shape mismatch rolls back to native). Editor duration and FPS unchanged. Tier hook kept for the picker/estimates.
+- HEVC: `7o5` is AV1 (not HEVC); `7o7` is the unforced/HEVC path gated by `7PO`. Not forced (recipient compatibility unverified).
+- Validation: `VideoSendPolicyTest` (10) and all media tests pass; inventory updated and checked; compatibility tests OK. Not validated on a device.
+- Physical test (before merge): 85.71 s 4K60 clip, HD + real resolution + 60 FPS. Expect log lines `final spec quality=... -> ... edge=1920 short=0 bitrate=~15.2M`, `resolution ... -> 1088x1936` (or similar 1080p class), `encoder ... request=... -> ~12.2M`, FPS 60 verified, file about 160-165 MB, accepted (no 413). Then a 15-20 s 4K60 clip (expect 2160p if the AVC encoder supports it at 60, else 1080p60), a trimmed range, a 30 fps control, a status, and recipient playback. Send the `[WAEX] MediaQuality` lines if anything differs.
+
 ## Original video shown as a normal video: investigation pass 1 (2026-12-17)
 
 - Same branch/PR #191; no code changed. Static findings (private notes in the ignored `Handoff/WAEX_VIDEO_AS_VIDEO_FINDINGS.md`): the MMS4 upload URL generator (`X.7kP`, built in `X.8fZ.A04`) takes the route segment (`video`/`document`) as a plain String argument, separate from the derived keys (`PerformUploadParams` holds them apart), so an upload route swap is technically feasible with one constructor hook. No Aura-specific upload path exists, so the larger original-quality allowance is most likely enforced server side per account. The spec's `videoCodecType` supports AV1/AVC/HEVC/VP9, and HEVC is gated by encoder capability and props in `X.7PO` (DualUploadUtil).

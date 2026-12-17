@@ -4,6 +4,61 @@ Companion to `VIDEO_FPS_2.26.46.82.md`. Same audited host: `classes6.dex` `7e14b
 `classes13.dex` `edf3be56…ab`. Static analysis (jadx on the hashed DEX files) plus the owner's
 physical evidence. This profile is not a universal port.
 
+## Revision 4 (2026-12-17): where the modified profile was lost
+
+Device log `WAEX_MEDIAQUALITY_DIAG2.log` (rev 5cabffd4): the tier hook ran (tiers 1/2 -> HD
+profile, tier 7 native), yet the encodes were 478x850 @ baseline 1.6 Mbps (request 1.36) and
+720x1280 @ 3.0 Mbps (request 2.55), AVC 60 fps. The decompile shows why:
+
+| Step | What it reads |
+|---|---|
+| `PlayableMediaProcessor` (encoder parameters) | the job's **final** spec `7nl.A06()` (`7nj`/`7nk`/`7ni`): `Ru1.A05(maxEdge=A04, shortEdge=A05, allow2160p=A0F)` gives the size; `RlA.A01 baseline = A03`, `min(A03, sourceBitrate*factor)` when `A0G`; `RlA.A00()` asks the encoder for `0.85*baseline` (High profile) |
+| `8hD.A02` Jarvis path (`JarvisIngestionQualitySelector`, upload-risk/MOS model) | builds `new 8oA(limit, edge, bitrate, 30, 0, shortEdge, ...)` from its own ladder, never calling `8bu.A01`: the 478x850 / 1.6 Mbps encode, forced through `videoShortEdge=478` |
+| `8hD.A01` shortcut (`8Jj`) | returns `8bu.A01(7)` directly: edge 1280, 3 Mbps, the 720x1280 encode |
+| `8oA.A00` copy helper | always carries limit, edge, short edge, allow2160p and keepsSourceBitrate over from the base spec |
+| `Ru1.A05` | snaps the edge to the host classes 640/848/1280/1920/3840 (3840 only with allow2160p); a positive short edge overrides the edge |
+
+So the tier-3 profile we modified only fed the quality picker and the size estimates. Adding tiers
+cannot fix it: the Jarvis spec is not a tier.
+
+**Fix (`VerifiedSendSpec` + `VideoSendPolicy`)**: the policy is applied to the spec the job carries.
+`8hD.A02` (after) covers every branch, Jarvis included, with the real trimmed duration; the job
+constructors are a backstop (full source duration, never larger) for specs that bypass it.
+
+- `videoMaxBitrate` = delivered video bitrate that fits the budget on the clip's duration:
+  `budget * 0.98 / duration - 160 kbps audio`. `keepsSourceBitrate=true` keeps the host's
+  `min(source)` bound, so short clips are not inflated above the source.
+- `videoShortEdge=0` (removes the Jarvis 478p lock); `videoMaxEdge` = 2160p class when real
+  resolution is on, the hardware AVC encoder runs that size at the target frame rate (fluidity
+  first), and the delivered bitrate gives >= 0.05 bits/pixel/frame; otherwise the 1080p class.
+  Example: 85.71 s 4K60 at 160 MiB -> ~15.2 Mbps -> 1080p60 (0.03 bpp at 2160p would be softer);
+  a 20 s clip -> ~65 Mbps -> 2160p60 when the encoder supports it.
+- `videoLimitMb` = budget in decimal MB (raw-upload size check).
+- Overshoot: at `Rud.A02` (configure, inside `SKU/SKW.Cwu`) the request becomes
+  `min(host request, baseline / 1.24)`, so the delivered bitrate is the baseline instead of
+  1.24x it; it never raises the host's request.
+- Original-quality specs (`videoMaxBitrate == Integer.MAX_VALUE`) stay native. Editor duration
+  (`VerifiedEditorDuration`) and FPS (`VerifiedVideoFrameRate`) are unchanged.
+- Diagnostics: `final spec ...` / `job ... backstop` (before -> after), `resolution src= ... ->
+  WxH` (what `Ru1.A05` produced), `encoder ... baseline= request= -> capped`.
+
+The 1088x1936 / ~25 Mbps result of the old Community build came from a constructor hook on every
+`8oA` (fixed 24 Mbps, edge 3840; the size is most likely the 1080p class aligned to 16) plus target-size writes after
+`Ru1.A05`; it reached the encoder because it changed every spec, including the final copy, and it
+overflowed the server limit on long clips because nothing tied the bitrate to the duration.
+
+### HEVC (investigated, still not forced)
+
+`PlayableMediaProcessor` maps the spec codec to the encoder: `7o6` (AVC) -> `forceAvcEncoding`
+and, with prop 8074, the AVC High profile/level; `7o5` -> `requiredVideoLiteCodec = QgU.A09`,
+which is **AV1** (`video/av01`), not HEVC; `7o7` -> no forced codec (VideoLite chooses, the HEVC
+path) and `8Dq` lowers its bitrate by prop `A3X` percent; `7o8` (VP9) throws. `8hD.A02` selects
+`7o7` only for request quality 8, and `X.7PO` (DualUploadUtil) gates HEVC on server props and
+adds a compatibility variant. The device has `c2.qti.hevc.encoder` (hw), but encoder
+availability does not show that recipients (WhatsApp Web/desktop, older phones) receive a
+playable variant, nor how the server treats an HEVC upload without the dual variant. Forcing
+`7o7` would bypass that gate; it needs a recipient matrix first and is not part of this fix.
+
 ## Policy (revision 3, 2026-12-17)
 
 Goal: send the full clip at the highest perceptible quality, with one hardware encode, and never
