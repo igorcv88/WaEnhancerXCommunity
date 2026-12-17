@@ -49,8 +49,8 @@ public class MediaQuality extends Feature {
     public void doHook() throws Exception {
         var videoQuality = prefs.getBoolean("videoquality", false);
         var imageQuality = prefs.getBoolean("imagequality", false);
-        var limitMib = VerifiedVideoQuality.limitMib(
-                prefs.getFloat("video_limit_size", VerifiedVideoQuality.MAX_LIMIT_MIB));
+        var limitMib = VerifiedVideoQuality.budgetMib(
+                prefs.getFloat("video_limit_size", VerifiedVideoQuality.DEFAULT_BUDGET_MIB));
         var realResolution = prefs.getBoolean("video_real_resolution", false);
 
         hostPropsOrDegraded();
@@ -84,7 +84,8 @@ public class MediaQuality extends Feature {
                                 limitMib, realResolution);
                         video.adopt(profileHooks);
                         XposedBridge.log("[WAEX] MediaQuality verified HD profile installed limit="
-                                + limitMib + "MiB realResolution=" + realResolution);
+                                + limitMib + "MiB (native " + VerifiedVideoQuality.nativeLimitMb(limitMib)
+                                + ") realResolution=" + realResolution);
                     } catch (Throwable failure) {
                         profileHooks.rollback();
                         diagnosticDegraded();

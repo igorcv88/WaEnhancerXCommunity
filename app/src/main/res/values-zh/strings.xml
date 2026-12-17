@@ -142,8 +142,8 @@
     <string name="default_color">将颜色 #00000000 设置为默认颜色</string>
     <string name="enable_confirmation_to_send_sticker">发送贴图前确认</string>
     <string name="enable_confirmation_to_send_sticker_sum">发送贴图前显示对话框确认</string>
-    <string name="increase_video_size_limit">高清视频大小上限 (MB)</string>
-    <string name="increase_video_size_limit_sum">高清发送的原生质量预算。最大值不会增加额外限制；超大视频仍取决于您账号的上传限制。</string>
+    <string name="increase_video_size_limit">高清视频大小预算 (MB)</string>
+    <string name="increase_video_size_limit_sum">高清发送可生成的最大文件。较长的视频会降低码率以适应预算；视频永远不会被裁剪，已在预算内的视频保持原始画质。超过约 190 MB 的值可能被没有原画质上传权限的账号的服务器拒绝。</string>
     <string name="send_video_in_real_resolution">以原始分辨率发送视频</string>
     <string name="send_video_in_real_resolution_sum">以原始分辨率发送视频用于动态、群组和私聊</string>
     <string name="send_video_in_60fps">发送60帧视频</string>

@@ -142,8 +142,8 @@
     <string name="default_color">تعيين اللون #00000000 إلى اللون الافتراضي</string>
     <string name="enable_confirmation_to_send_sticker">تأكيد قبل إرسال الملصق</string>
     <string name="enable_confirmation_to_send_sticker_sum">إظهار مربع حوار قبل إرسال الملصق</string>
-    <string name="increase_video_size_limit">حد حجم فيديو HD (ميغابايت)</string>
-    <string name="increase_video_size_limit_sum">ميزانية الجودة الأصلية لإرسال HD. القيمة القصوى لا تضيف حدًا؛ تظل مقاطع الفيديو الكبيرة جدًا خاضعة لحد الرفع في حسابك.</string>
+    <string name="increase_video_size_limit">ميزانية حجم فيديو HD (ميغابايت)</string>
+    <string name="increase_video_size_limit_sum">أكبر ملف يمكن أن ينتجه إرسال HD. تحصل المقاطع الطويلة على معدل بيانات أقل لتناسب الحجم؛ لا يُقص الفيديو أبدًا، وتحتفظ المقاطع التي تناسب الحجم بجودتها الأصلية. قد يرفض الخادم القيم التي تتجاوز نحو 190 ميغابايت في الحسابات التي لا تدعم الرفع بالجودة الأصلية.</string>
     <string name="send_video_in_real_resolution">إرسال الفيديو بدقة حقيقية</string>
     <string name="send_video_in_real_resolution_sum">إرسال الفيديو بالدقة الحقيقية للحالة والمجموعة والمحادثات</string>
     <string name="send_video_in_60fps">إرسال الفيديو إلى 60fps</string>

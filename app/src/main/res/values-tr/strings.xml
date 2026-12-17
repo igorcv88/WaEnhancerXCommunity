@@ -142,8 +142,8 @@
     <string name="default_color">Varsayılan renk için #00000000 rengini ayarlayın</string>
     <string name="enable_confirmation_to_send_sticker">Çıkartma göndermeden önce onay</string>
     <string name="enable_confirmation_to_send_sticker_sum">Çıkartma göndermeden önce onay penceresi göster</string>
-    <string name="increase_video_size_limit">HD video boyut sınırı (MB)</string>
-    <string name="increase_video_size_limit_sum">HD gönderimler için yerel kalite bütçesi. En yüksek değer ek sınır getirmez; çok büyük videolar yine hesabınızın yükleme sınırına bağlıdır.</string>
+    <string name="increase_video_size_limit">HD video boyut bütçesi (MB)</string>
+    <string name="increase_video_size_limit_sum">HD gönderimin üretebileceği en büyük dosya. Uzun videolar sığması için daha düşük bit hızı alır; video asla kesilmez ve zaten sığanlar özgün kalitesini korur. Yaklaşık 190 MB üzerindeki değerler, özgün kalite yüklemesi olmayan hesaplarda sunucu tarafından reddedilebilir.</string>
     <string name="send_video_in_real_resolution">Videoyu gerçek çözünürlükte gönder</string>
     <string name="send_video_in_real_resolution_sum">Durum, grup ve sohbetler için videoyu gerçek çözünürlükte gönder</string>
     <string name="send_video_in_60fps">Videoyu 60 FPS kalitesinde gönder</string>

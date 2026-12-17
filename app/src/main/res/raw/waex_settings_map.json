@@ -1246,12 +1246,12 @@
               "key": "video_limit_size",
               "type": "slider",
               "value_type": "float",
-              "default": 1800.0,
-              "title": "HD video size ceiling (MB)",
-              "summary": "Native quality budget for HD sends. The highest value adds no limit; very large videos still depend on your account's upload limit.",
+              "default": 160.0,
+              "title": "HD video size budget (MB)",
+              "summary": "Largest file an HD send may produce. Long clips get a lower bitrate to fit; videos are never cut, and clips that already fit keep their source quality. Values above about 190 MB may be refused by the server on accounts without original-quality uploads.",
               "min": 100,
               "max": 1800,
-              "step": 100
+              "step": 20
             },
             {
               "key": "videoquality",
