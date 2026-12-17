@@ -70,9 +70,27 @@ to hit 413 again.
 2. Send as a document (validated: 1.28 GB accepted), at the cost of the inline video presentation.
 3. Lower the slider (explicit ceiling), which feeds the native budget, if smaller files are wanted.
 
+## Owner account (confirmed 2026-12-17)
+
+The quality picker offers only the boolean HD toggle; there is no "Original" option. The account
+therefore lacks the `ORIGINAL_QUALITY_MEDIA` entitlement, so HD (tier 3) is the only native
+quality path, and its ceiling is the server's limit for the video category. For this account:
+
+- Videos under that limit (accepted: 189 MB) go through HD at the native adaptive quality.
+- A long 4K60 clip transcoded near source quality will most likely exceed it and show Retry
+  (HTTP 413). No policy in this module changes that, and none silently re-encodes smaller.
+- The only route proven to carry 1.28 GB is sending as a document.
+
+## Open decision (owner)
+
+A quality-reducing fallback is deliberately not implemented. If wanted, the least intrusive form
+is an explicit opt-in setting (off by default) that applies a duration-aware size budget, using
+the native `Ru1.A03` formula, only to HD sends, and is shown as such. Without it, the owner
+chooses per send: HD (may fail on long clips) or document.
+
 ## Open questions
 
-- Whether the owner's account has the entitlement (is "Original" offered in the quality picker?).
-- The exact server limit per account class; only a physical A/B with the native Original option can show it.
+- The exact server limit for the video category; only a physical A/B can show it (the new build
+  with the 85.71 s clip will give one more data point).
 - Output-size verification before upload has no confirmed extension point (candidates: native
   `C9VQ.DTB` output validators).
