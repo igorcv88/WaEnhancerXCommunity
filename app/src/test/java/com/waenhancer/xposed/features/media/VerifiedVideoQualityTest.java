@@ -66,4 +66,11 @@ public class VerifiedVideoQualityTest {
             }
         }
     }
+
+    @Test public void onlyTheBelowHdPresetsAreUpgraded() {
+        for (int tier : new int[]{1, 2, 8, 9}) assertTrue(VerifiedVideoQuality.upgradesToHd(tier));
+        for (int tier : new int[]{0, 3, 4, 5, 6, 7, 10, 11, 13}) {
+            assertFalse(tier + "", VerifiedVideoQuality.upgradesToHd(tier));
+        }
+    }
 }

@@ -57,6 +57,15 @@ the native adaptive budget never governed the encode. The encoder also overshot 
 - FPS is unchanged (`VerifiedVideoFrameRate`).
 - Unverified hosts keep the previous behavior (limit 90, 24 Mbps, legacy resolution hook).
 
+## Which tier reaches the encoder (physical log, revision 3)
+
+The device log showed AVC encodes at 478x850/1.6 Mbps and 720x1280/3.0 Mbps: the 480p/720p
+presets (`8bu.A01` tiers 1/2; 8/9 are their enum-carrying variants). The HD toggle in the picker
+requests tier 3 only. "HD by default" therefore needs the lower presets answered with the HD
+profile: the hook calls `8bu.A01(3, durationMs)` for tiers 1, 2, 8, 9 and returns that spec, so the
+native HD profile and the policy both apply. Original (10), the 15 fps preset (4) and the other
+tiers stay native; each tier seen is logged once.
+
 ## Editor duration (`VerifiedEditorDuration`)
 
 `VideoComposerViewModel.A00(spec, vm, long fileBytes, long durationMs)` and `X.8jc.A01(media,
@@ -78,6 +87,9 @@ decode it. The owner's encodes used `c2.qti.avc.encoder`, so the native conditio
 HEVC is therefore left to the host: forcing it would require overriding server-controlled props
 and the recipient-compatibility fallback, which cannot be validated statically. AV1 has no
 verified encode/transport/playback path (the spec's codec enum lists it, nothing selects it).
+The encoder MediaFormat is built in `R5e.A00` (mime enum `QgU`, bitrate, frame rate, optional
+AVC profile/level); `RlA` has no codec field. A probe now logs the mime/bitrate that reach the
+encoder and the device's HEVC encoders, as the evidence for any HEVC decision.
 
 ## Transport findings (static)
 

@@ -62,6 +62,16 @@ final class VerifiedVideoQuality {
     /** Far above any source bitrate, yet finite: the native min() and the encoder clamp it. */
     static final int BITRATE_CEILING_BPS = 200_000_000;
     private static final int HD_TIER = 3;
+    /**
+     * Tiers whose native profile is below HD: 1 and 2 are the 480p/720p presets and 8/9 their
+     * variants that carry a codec enum (props 3185/596 in {@code 8bu.A01}). The photo/video
+     * "HD by default" setting means these sends are encoded with the HD profile; the picker's
+     * own HD toggle already requests tier 3. Original (10), the 15 fps preset (4) and the
+     * remaining special tiers keep their native profile.
+     */
+    static boolean upgradesToHd(int tier) {
+        return tier == 1 || tier == 2 || tier == 8 || tier == 9;
+    }
     private static final String TUNING_CLASS = "8bu";
 
     private static String hostClass(String simpleName) {
@@ -116,11 +126,30 @@ final class VerifiedVideoQuality {
         VerifiedEditorDuration.install(tx, loader, processSpec);
 
         var logged = new HashSet<String>();
+        installEncoderFormatProbe(tx, loader, logged);
         tx.hook(profile, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                 Object spec = param.getResult();
                 if (param.hasThrowable() || spec == null || !processSpec.isInstance(spec)) return;
-                if (!(param.args[0] instanceof Integer tier) || tier != HD_TIER) return;
+                if (!(param.args[0] instanceof Integer tier)) return;
+                if (upgradesToHd(tier)) {
+                    // Same call with the HD tier: the nested call runs this hook with tier 3, so
+                    // the native HD profile (including its duration-dependent adjustments) is
+                    // what the encoder path receives.
+                    Object hd = profile.invoke(param.thisObject, HD_TIER, param.args[1]);
+                    if (hd != null && processSpec.isInstance(hd)) {
+                        log(logged, "tier " + tier + " (limit=" + limit.getInt(spec) + " edge="
+                                + edge.getInt(spec) + " maxBitrate=" + maxBitrate.getInt(spec)
+                                + ") upgraded to the HD profile");
+                        param.setResult(hd);
+                    }
+                    return;
+                }
+                if (tier != HD_TIER) {
+                    log(logged, "tier " + tier + " kept native limit=" + limit.getInt(spec)
+                            + " edge=" + edge.getInt(spec) + " maxBitrate=" + maxBitrate.getInt(spec));
+                    return;
+                }
                 int oldLimit = limit.getInt(spec);
                 int oldEdge = edge.getInt(spec);
                 int oldBitrate = maxBitrate.getInt(spec);
@@ -142,18 +171,73 @@ final class VerifiedVideoQuality {
                     XposedBridge.log("[WAEX] MediaQuality HD profile rejected");
                     return;
                 }
-                String log = "HD profile native limit=" + oldLimit + " edge=" + oldEdge
+                log(logged, "HD profile native limit=" + oldLimit + " edge=" + oldEdge
                         + " maxBitrate=" + oldBitrate + " allow2160p=" + oldAllow
                         + " keepsSourceBitrate=" + oldKeeps + " -> limit=" + policy.limitMb()
                         + " edge=" + policy.maxEdge() + " maxBitrate=" + policy.maxBitrate()
                         + " allow2160p=" + policy.allow2160p() + " keepsSourceBitrate=true"
-                        + " budget=" + budgetMib + "MiB";
-                synchronized (logged) {
-                    if (logged.size() < 16 && logged.add(log)) {
-                        XposedBridge.log("[WAEX] MediaQuality " + log);
-                    }
-                }
+                        + " budget=" + budgetMib + "MiB");
             }
         });
+    }
+
+    /**
+     * Diagnostic only: the MediaFormat the host builds for its video encoder ({@code R5e.A00}, the
+     * single place a codec mime, bitrate and frame rate meet). It records which mime and bitrate
+     * actually reach the encoder, and which HEVC encoders the device offers, as the evidence for
+     * a codec decision. Nothing is modified; a lookup failure only skips the probe.
+     */
+    private static void installEncoderFormatProbe(HookTransaction tx, ClassLoader loader,
+                                                  HashSet<String> logged) {
+        try {
+            Class<?> factory = loader.loadClass("X.R5e");
+            Method build = null;
+            for (Method m : factory.getDeclaredMethods()) {
+                if (m.getName().equals("A00") && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && m.getParameterCount() == 11
+                        && m.getReturnType() == android.media.MediaFormat.class) {
+                    build = m;
+                }
+            }
+            if (build == null) return;
+            tx.hook(build, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.hasThrowable() || !(param.getResult() instanceof android.media.MediaFormat f)) return;
+                    String mime = f.getString(android.media.MediaFormat.KEY_MIME);
+                    StringBuilder text = new StringBuilder("encoder format mime=" + mime);
+                    for (String key : new String[]{"width", "height", "bitrate", "frame-rate",
+                            "bitrate-mode", "profile", "level"}) {
+                        if (f.containsKey(key)) text.append(' ').append(key).append('=').append(f.getInteger(key));
+                    }
+                    log(logged, text.toString());
+                    log(logged, "hevc encoders=" + hevcEncoders());
+                }
+            });
+        } catch (Throwable unavailable) {
+            XposedBridge.log("[WAEX] MediaQuality encoder probe unavailable: "
+                    + unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private static String hevcEncoders() {
+        StringBuilder names = new StringBuilder();
+        for (var info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+                .getCodecInfos()) {
+            if (!info.isEncoder()) continue;
+            for (String type : info.getSupportedTypes()) {
+                if (type.equalsIgnoreCase("video/hevc")) {
+                    names.append(info.getName()).append(info.isHardwareAccelerated() ? "(hw) " : "(sw) ");
+                }
+            }
+        }
+        return names.toString().trim();
+    }
+
+    private static void log(HashSet<String> seen, String message) {
+        synchronized (seen) {
+            if (seen.size() < 24 && seen.add(message)) {
+                XposedBridge.log("[WAEX] MediaQuality " + message);
+            }
+        }
     }
 }
