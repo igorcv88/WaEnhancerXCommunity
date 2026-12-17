@@ -142,8 +142,8 @@
     <string name="default_color">Establezca el color #00000000 como color predeterminado</string>
     <string name="enable_confirmation_to_send_sticker">Confirmación antes de enviar un Sticker</string>
     <string name="enable_confirmation_to_send_sticker_sum">Mostrar un cuadro de diálogo antes de enviar un Sticker</string>
-    <string name="increase_video_size_limit">Tamaño máximo del vídeo en HD (MB)</string>
-    <string name="increase_video_size_limit_sum">Los vídeos más largos se comprimen más para ajustarse a este tamaño. Máximo: 160 MB.</string>
+    <string name="increase_video_size_limit">Límite de tamaño del vídeo en HD (MB)</string>
+    <string name="increase_video_size_limit_sum">Presupuesto de calidad nativo para envíos en HD. El valor máximo no añade límite; los vídeos muy grandes siguen dependiendo del límite de subida de tu cuenta.</string>
     <string name="send_video_in_real_resolution">Enviar vídeo en resolución real</string>
     <string name="send_video_in_real_resolution_sum">Enviar vídeo en resolución real para el estado, grupo y chats</string>
     <string name="send_video_in_60fps">Enviar vídeo en 60 fps</string>

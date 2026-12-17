@@ -143,7 +143,7 @@
     <string name="enable_confirmation_to_send_sticker">发送贴图前确认</string>
     <string name="enable_confirmation_to_send_sticker_sum">发送贴图前显示对话框确认</string>
     <string name="increase_video_size_limit">高清视频大小上限 (MB)</string>
-    <string name="increase_video_size_limit_sum">较长的视频会被进一步压缩以适应此大小。最大值：160 MB。</string>
+    <string name="increase_video_size_limit_sum">高清发送的原生质量预算。最大值不会增加额外限制；超大视频仍取决于您账号的上传限制。</string>
     <string name="send_video_in_real_resolution">以原始分辨率发送视频</string>
     <string name="send_video_in_real_resolution_sum">以原始分辨率发送视频用于动态、群组和私聊</string>
     <string name="send_video_in_60fps">发送60帧视频</string>

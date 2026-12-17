@@ -49,8 +49,8 @@ public class MediaQuality extends Feature {
     public void doHook() throws Exception {
         var videoQuality = prefs.getBoolean("videoquality", false);
         var imageQuality = prefs.getBoolean("imagequality", false);
-        var budgetMib = VerifiedVideoBudget.budgetMib(
-                prefs.getFloat("video_limit_size", VerifiedVideoBudget.MAX_BUDGET_MIB));
+        var limitMib = VerifiedVideoQuality.limitMib(
+                prefs.getFloat("video_limit_size", VerifiedVideoQuality.MAX_LIMIT_MIB));
         var realResolution = prefs.getBoolean("video_real_resolution", false);
 
         hostPropsOrDegraded();
@@ -77,18 +77,18 @@ public class MediaQuality extends Feature {
                         .getApplicationInfo().sourceDir;
 
                 if (isVerifiedVideoHost(apkPath)) {
-                    // A contract mismatch on the audited host keeps the native size policy.
-                    HookTransaction budgetHooks = new HookTransaction();
+                    // A contract mismatch on the audited host keeps the native HD profile.
+                    HookTransaction profileHooks = new HookTransaction();
                     try {
-                        VerifiedVideoBudget.install(budgetHooks, classLoader, ProcessVideoQualityClass,
-                                budgetMib, realResolution);
-                        video.adopt(budgetHooks);
-                        XposedBridge.log("[WAEX] MediaQuality verified size policy installed budget="
-                                + budgetMib + "MiB realResolution=" + realResolution);
+                        VerifiedVideoQuality.install(profileHooks, classLoader, ProcessVideoQualityClass,
+                                limitMib, realResolution);
+                        video.adopt(profileHooks);
+                        XposedBridge.log("[WAEX] MediaQuality verified HD profile installed limit="
+                                + limitMib + "MiB realResolution=" + realResolution);
                     } catch (Throwable failure) {
-                        budgetHooks.rollback();
+                        profileHooks.rollback();
                         diagnosticDegraded();
-                        XposedBridge.log("[WAEX] MediaQuality size policy unavailable: "
+                        XposedBridge.log("[WAEX] MediaQuality HD profile unavailable: "
                                 + failure.getClass().getSimpleName() + ": " + failure.getMessage());
                     }
                 } else {

@@ -1,60 +1,78 @@
-# WhatsApp 2.26.46.82 (264608200): HD video size policy (HTTP 413)
+# WhatsApp 2.26.46.82 (264608200): HD video quality and the HTTP 413 limit
 
-Companion to `VIDEO_FPS_2.26.46.82.md`. Same audited host: `classes6.dex`
-`7e14bd11…8d9a`, `classes13.dex` `edf3be56…ab`. This profile is not a universal port.
-
-## Cause (physical evidence, not re-investigated)
-
-HD sends of a 85.7 s 4K60 clip failed with `MediaUploadTransfer/upload-error/response-code=413`
-(`failed_too_large`). The transcode asked the encoder for 20.4 Mbps (0.85 x the 24 Mbps ceiling the
-module forced) and the VBR encoder overshot by 23.8%, giving about 273 MB. A 189,480,326-byte
-file was accepted on the same route; 239,844,409 bytes was rejected. The same file sent as a
-document was accepted, so the limit is category-specific, not a universal file-size limit. The
-exact threshold is unknown; no value (200 MB or 200 MiB) is assumed.
-
-## Static findings (jadx on the hashed DEX files)
-
-| Target | Finding |
-|---|---|
-| `X.Ru1.A03(int sizeMiB, long durationMs)` | `sizeMiB*1048576*8*0.95*1000/durationMs - 96000` bps, clamped to int, null when not positive. Units are MiB. Reproduced by `VerifiedVideoBudget.targetVideoBps`. |
-| `X.8hW.A00`, `X.8jc.A00` | Estimators: `min(maxBitrate, w*h*Ru1.A00(...))`; with `keepsSourceBitrate` also `min(..., Ru1.A03, sourceBitrate)`. They size the *estimate*; they were not what set the encode bitrate in the observed runs (baseline equalled the forced 24,000,000). |
-| `X.8oA` (ProcessVideoQuality) `toString` | A02 videoLimitMb, A04 videoMaxEdge, A03 videoMaxBitrate, A00 frameRate, A0G keepsSourceBitrate, A0F allow2160p, A0C maxFrameRate, A0D sourceFrameRate. Verified positional against the 19 fields; the module now addresses them by exact name and type. |
-| `X.8bu.A01(int,long)` case 3 (HD) | `allow2160p=false`, edge/bitrate from server props (3659, 4685, 8bh.A01). This is why the output is FHD (1088x1936) even with `videoMaxEdge=3840`: `Ru1.A05` maps the edge through `AbstractC120087l.A00(edge, allow2160p)`. |
-| `X.8bu.A01` case 10 (original quality) | `size_limit_mb` up to 1800 (default 180), `max_edge` up to 3840, `max_frame_rate` default 240, `maxBitrate=Integer.MAX_VALUE`, `keepsSourceBitrate=true`, `allow2160p=true`. Server-configured and entitlement-gated; not forced. |
-| Prop `5549` | Read only by `StatusPrivacyBottomSheetDialogFragment` (the status HD option). Default false. |
-| Prop `14447` | Read only in `X.8hD.A02`; it gates the native profile-selection path (`r11`), blocking the original-quality route when true. |
-| `X.RlA.A00()` | Encoder bitrate: baseline A01 or main/high A04 by profile level; A04 defaults to `max(0.85*A01, 655000)` and is cached on first call. |
-| `X.RkB` | A08 durationMs (long), A07 bitrate, A00 audioTrackBitRate, A06/A04/A05 width/height/rotation, A03 fps. |
-| `Cwu` of `X.SKU/SKW/SKq/SKr` | Encoder preparation; receives `(Context, RkB source, RlA params, Qju, RNO)`. Already hooked for FPS; the last point where source duration and the final bitrate are both known. |
+Companion to `VIDEO_FPS_2.26.46.82.md`. Same audited host: `classes6.dex` `7e14bd11…8d9a`,
+`classes13.dex` `edf3be56…ab`. Static analysis (jadx on the hashed DEX files) plus the owner's
+physical evidence. This profile is not a universal port.
 
 ## Policy
 
-- `videoquality` off: nothing is touched, including props `5549` and `14447` (previously `14447`
-  was forced false even with HD off).
-- Budget = `video_limit_size` slider, 90..160 MiB, default 160. Legacy stored 30..90 all produced
-  90 before, so they map to 90 (no regression). 160 MiB (about 168 MB) sits below the
-  189,480,326-byte accepted file.
-- At encoder preparation the effective bitrate (`RlA.A00()`) is lowered, never raised, to
-  `((budget*MiB*8*0.95*1000/durationMs) - max(audio, 96000)) / 1.2`. 1.2 is the headroom under the
-  observed 1.238 overshoot. Worst case for 160 MiB stays under 189 MB for any duration (unit tests).
-  Unknown duration applies no cap. Floor is the host's 655,000 bps.
-- `ProcessVideoQuality` (verified host): limit = budget; `videoMaxBitrate = max(native, 24M)`;
-  real resolution on: `videoMaxEdge = max(native, 3840)` and `allow2160p = true`, so the host's
-  own tiering and codec clamps pick the resolution (no custom dimension math, no upscaling). Real
-  resolution off: native edge and `allow2160p`.
-- No CBR forcing: the previous attempt wrote a field that does not exist in `X.8oA`, so it never
-  applied (logs show `bitrate-mode=1`, VBR).
-- FPS is unchanged and independent (`video_maxfps`).
-- Unverified hosts keep the previous behavior (limit 90, 24 Mbps, legacy resolution hook) with the
-  dead CBR code removed.
+No size, duration or bitrate cap is imposed on a send. The module only feeds the host's own
+adaptive calculation with the most permissive inputs the host defines for its original-quality
+profile, and never lowers a native value. If the server refuses the upload, the host's native
+failure (Retry) is shown; nothing is silently re-encoded smaller, trimmed or converted.
 
-## Known gaps
+## What was wrong
 
-- Final output size is not verified before upload: no host extension point was confirmed. The
-  native output validators (`C9VQ.DTB`, e.g. `X.93O`) are a candidate, unexplored. The cap is
-  instead proactive and calibrated to the observed overshoot; the log records the nominal size.
-- For a trimmed clip the metadata duration may be the untrimmed one, which only lowers the bitrate.
-- `allow2160p` plus codec limits: whether the selected AVC encoder accepts 2160x3840 at 60 fps is
-  decided by the host's clamps and the FPS hook's capability check; verify on device.
-- Raising `videoLimitMb` above 90 also widens the host's direct-send eligibility
-  (`FileSizeOverLimit`), so unprocessed files up to the budget may be sent as is. Not validated.
+`X.8hD.A02` (final spec builder) computes the encode bitrate natively and returns a **copy** of
+the ProcessVideoQuality spec built through its constructor:
+
+```
+videoMaxBitrate = min(spec.A03, w*h*Ru1.A00(limitMb, w, h, 9, durationMs))          // adaptive
+keepsSourceBitrate: also min(Ru1.A03(limitMb, durationMs), sourceBitrate)
+```
+
+A constructor hook (the original one, and the first version of this PR) ran *after* that copy and
+overwrote the native result with a fixed 24 Mbps (`baseline` equalled 24,000,000 in the logs), so
+the native adaptive budget never governed the encode. The encoder also overshot its VBR request by
+23.8%. That is how an 85.7 s 4K60 clip became about 273 MB and was refused with HTTP 413.
+
+## What changed
+
+- The ctor hook is gone on the verified host. `VerifiedVideoQuality` adjusts only the profile that
+  `X.8bu.A01(int, long)` returns for the HD tier (3), before the native calculation:
+  `keepsSourceBitrate=true` (native bound: never above the source bitrate),
+  `videoMaxBitrate=max(native, 200 Mbps)` (a ceiling the native `min()` applies),
+  `videoLimitMb` = the slider (default 1800, the host's own clamp for its original-quality tuning),
+  and with "real resolution" `allow2160p=true` + `videoMaxEdge=max(native, 3840)` (the host's own
+  switch for output above 1080p; its tiering and codec clamps still choose the size).
+- Entitled original-quality tiers (`8bu.A01` other cases) and every other quality are untouched.
+- Prop `14447` is forced false only inside the video gate. Prop `5549` is read only by
+  `StatusPrivacyBottomSheetDialogFragment` (status HD option).
+- The CBR write is removed: it targeted a field that does not exist in `X.8oA`.
+- `video_limit_size` keeps key/type/schema; range 100..1800 (step 100), default 1800 = no extra
+  limit. Legacy stored 30..90 never had an effect and now mean 1800. Lowering it is an explicit
+  user choice that feeds the native budget and the raw-upload size check.
+- FPS is unchanged (`VerifiedVideoFrameRate`).
+- Unverified hosts keep the previous behavior (limit 90, 24 Mbps, legacy resolution hook).
+
+## Transport findings (static)
+
+| Topic | Evidence |
+|---|---|
+| Raw (no transcode) upload | `PlayableMediaProcessor`: skip reasons are `TranscodeRequired` (kept unless the source is host-compatible, not flagged, and the spec codec is AVC `C7o6`), `FileSizeOverLimit` (`fileBytes/1e6 > spec.A02`, unit "Mb"), `BitrateOverLimit` (skipped when `keepsSourceBitrate`; else `sourceKbps > spec.A03/1024 * (headroom+100)/100`), frame rate over `maxFrameRate`, plus two further validators (`X.8Me`, `X.8Md`). An HEVC source (the 4K60 test file) always needs a transcode to AVC. |
+| Original quality | `8bu.A01` case 10 (`OriginalQualityVideoTuning`): JSON props `size_limit_mb` (clamped to 1800, default 180), `max_edge` (3840), `max_frame_rate` (240); `maxBitrate=Integer.MAX_VALUE`, `keepsSourceBitrate=true`, `allow2160p=true`. |
+| Eligibility | `X.8fu.A01/A02` + `X.8QW`: option 6 requires `C17960qZ.BqN(ORIGINAL_QUALITY_MEDIA)`, a member of the subscription-entitlement enum `X.1Et` (themes, icons, profile badge, ...). Without it the host logs `MediaQualityOriginalOption/send/original-downgraded-to-hd` and opens `AuraUpsellBottomSheet`. The entitlement comes from the account's subscription state, not from a local setting. |
+| Express | The "express path" is the hash-reuse (dedup) path, with telemetry `express_path_bytes_saved_sla` / `overall_leverage_express_path_type`; it is not a larger-file route. The test uploads had `uploadIsReuse=false`. |
+| Category | WAM `overallMediaType`: 3 (video) was refused at 273,063,928 bytes with 413; 8 (document) accepted 1,282,763,089 bytes, both with upload mode 8, MMS version 4, streaming false. The limit is therefore enforced per media category by the server. Accepted video: 189,480,326 B; refused: 239,844,409 B. The exact value is unknown. |
+
+## Conclusion on the remote limit
+
+Nothing found in the client sets or can raise the server's limit for a conventional video message.
+The only native route to a larger video limit is the entitlement-gated original-quality option;
+forcing it, changing the media type, the endpoint, the 413 handling, or faking sizes would be a
+bypass of a remote restriction and was not done. A 4K60 HEVC clip transcoded to AVC at source-like
+quality is far above the accepted size, so on an account without that entitlement it is expected
+to hit 413 again.
+
+## Alternatives (none implemented, none lowers quality silently)
+
+1. If the account is entitled, pick the native "Original" quality in the composer (untouched here).
+2. Send as a document (validated: 1.28 GB accepted), at the cost of the inline video presentation.
+3. Lower the slider (explicit ceiling), which feeds the native budget, if smaller files are wanted.
+
+## Open questions
+
+- Whether the owner's account has the entitlement (is "Original" offered in the quality picker?).
+- The exact server limit per account class; only a physical A/B with the native Original option can show it.
+- Output-size verification before upload has no confirmed extension point (candidates: native
+  `C9VQ.DTB` output validators).

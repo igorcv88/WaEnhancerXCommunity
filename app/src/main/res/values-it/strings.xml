@@ -142,8 +142,8 @@
     <string name="default_color">Imposta il colore #00000000 come predefinito</string>
     <string name="enable_confirmation_to_send_sticker">Conferma prima di inviare sticker</string>
     <string name="enable_confirmation_to_send_sticker_sum">Mostra una finestra di dialogo prima di inviare gli sticker</string>
-    <string name="increase_video_size_limit">Dimensione massima video HD (MB)</string>
-    <string name="increase_video_size_limit_sum">I video più lunghi vengono compressi di più per rispettare questa dimensione. Massimo: 160 MB.</string>
+    <string name="increase_video_size_limit">Limite dimensione video HD (MB)</string>
+    <string name="increase_video_size_limit_sum">Budget di qualità nativo per gli invii in HD. Il valore massimo non aggiunge limiti; i video molto grandi dipendono ancora dal limite di invio del tuo account.</string>
     <string name="send_video_in_real_resolution">Invia video in risoluzione originale</string>
     <string name="send_video_in_real_resolution_sum">Invia i video in risoluzione originale per Stato, Gruppi e Chat</string>
     <string name="send_video_in_60fps">Invia video in 60fps</string>

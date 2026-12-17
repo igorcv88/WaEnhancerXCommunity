@@ -142,8 +142,8 @@
     <string name="default_color">Установить цвет #00000000 по умолчанию</string>
     <string name="enable_confirmation_to_send_sticker">Подтверждение перед отправкой Стикера</string>
     <string name="enable_confirmation_to_send_sticker_sum">Показать диалог перед отправкой Стикера</string>
-    <string name="increase_video_size_limit">Максимальный размер HD-видео (МБ)</string>
-    <string name="increase_video_size_limit_sum">Более длинные видео сильнее сжимаются, чтобы уместиться в этот размер. Максимум: 160 МБ.</string>
+    <string name="increase_video_size_limit">Лимит размера HD-видео (МБ)</string>
+    <string name="increase_video_size_limit_sum">Встроенный бюджет качества для HD-отправки. Максимальное значение не добавляет ограничений; очень большие видео по-прежнему зависят от лимита загрузки вашего аккаунта.</string>
     <string name="send_video_in_real_resolution">Отправить видео в реальном разрешении</string>
     <string name="send_video_in_real_resolution_sum">Отправлять видео в реальном разрешении в статус, группу и чаты</string>
     <string name="send_video_in_60fps">Отправить видео в 60fps</string>

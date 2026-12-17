@@ -1246,12 +1246,12 @@
               "key": "video_limit_size",
               "type": "slider",
               "value_type": "float",
-              "default": 160.0,
-              "title": "Maximum HD video size (MB)",
-              "summary": "Longer videos are compressed more to fit this size. Highest: 160 MB.",
-              "min": 90,
-              "max": 160,
-              "step": 10
+              "default": 1800.0,
+              "title": "HD video size ceiling (MB)",
+              "summary": "Native quality budget for HD sends. The highest value adds no limit; very large videos still depend on your account's upload limit.",
+              "min": 100,
+              "max": 1800,
+              "step": 100
             },
             {
               "key": "videoquality",

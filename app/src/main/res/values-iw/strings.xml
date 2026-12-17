@@ -143,8 +143,8 @@
     <string name="default_color">הגדר את צבע #00000000 לצבע ברירת מחדל</string>
     <string name="enable_confirmation_to_send_sticker">בקש אישור לפני שליחת מדבקה</string>
     <string name="enable_confirmation_to_send_sticker_sum">הצג הודעה אזהרה לפני שליחת המדבקה</string>
-    <string name="increase_video_size_limit">גודל מקסימלי לסרטון HD (MB)</string>
-    <string name="increase_video_size_limit_sum">סרטונים ארוכים יותר נדחסים יותר כדי להתאים לגודל זה. מקסימום: 160 MB.</string>
+    <string name="increase_video_size_limit">מגבלת גודל לסרטון HD (MB)</string>
+    <string name="increase_video_size_limit_sum">תקציב איכות מובנה לשליחה ב-HD. הערך הגבוה ביותר לא מוסיף מגבלה; סרטונים גדולים מאוד עדיין תלויים במגבלת ההעלאה של החשבון שלך.</string>
     <string name="send_video_in_real_resolution">שלח וידאו ברזולוציה אמיתית</string>
     <string name="send_video_in_real_resolution_sum">שלח וידאו ברזולוציה אמיתית עבור סטטוס, קבוצות וצ\'אטים</string>
     <string name="send_video_in_60fps">שלח וידאו ב-60fps</string>
