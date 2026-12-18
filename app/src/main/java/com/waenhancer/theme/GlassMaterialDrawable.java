@@ -240,6 +240,14 @@ public final class GlassMaterialDrawable extends Drawable implements Drawable.Ca
     }
 
     public void attachMaterial(Supplier<GlassSpec> material) { spec = material; }
+
+    /** The material layer of this surface (null keeps the baseline OneMate material). */
+    private GlassRole materialRole;
+    public void setMaterialRole(GlassRole role) {
+        if (materialRole == role) return;
+        materialRole = role;
+        invalidateCapture("material-role");
+    }
     public void setPixelSuppressed(boolean suppressed) {
         if (pixelSuppressed == suppressed) return;
         pixelSuppressed = suppressed;
@@ -369,7 +377,8 @@ public final class GlassMaterialDrawable extends Drawable implements Drawable.Ca
         if (optics.exactLiveCapture()) {
             int left = canvasOffsetX + b.left + area.left, top = canvasOffsetY + b.top + area.top;
             boolean success = live.capture(w, h, radius, density, material,
-                    (canvas, padding) -> BehindRecorder.paintExact(canvas, host, left, top, w, h, padding));
+                    (canvas, padding) -> BehindRecorder.paintExact(canvas, host, left, top, w, h, padding),
+                    materialRole);
             if (GlassProbe.enabled()) GlassProbe.event("DRAWABLE_CAPTURE_RESULT", host,
                     "drawable=" + GlassTrace.id(this) + " success=" + success
                             + " state=" + recordingState());
@@ -378,7 +387,7 @@ public final class GlassMaterialDrawable extends Drawable implements Drawable.Ca
         host.getLocationOnScreen(location);
         int x = location[0] + canvasOffsetX + b.left + area.left, y = location[1] + canvasOffsetY + b.top + area.top;
         boolean success = live.capture(w, h, radius, density, material,
-                (canvas, padding) -> BehindRecorder.paint(canvas, host, x, y, w, h));
+                (canvas, padding) -> BehindRecorder.paint(canvas, host, x, y, w, h), materialRole);
         if (GlassProbe.enabled()) GlassProbe.event("DRAWABLE_CAPTURE_RESULT", host,
                 "drawable=" + GlassTrace.id(this) + " success=" + success
                         + " state=" + recordingState());

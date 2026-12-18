@@ -89,7 +89,18 @@ public final class LiveBudget {
 
     /** Cost of a surface of this size and material under these switches. */
     public static long cost(int width, int height, GlassSpec spec, float density, GlassOptics optics) {
-        return cost(width, height, padding(optics, spec, density), passes(optics, spec, density));
+        return cost(width, height, spec, density, optics, null);
+    }
+
+    /**
+     * As above, with the margin {@link LiveBackdrop} records for {@code role}'s effective blur:
+     * a stronger blur is charged its larger margin, never the baseline one.
+     */
+    public static long cost(int width, int height, GlassSpec spec, float density, GlassOptics optics,
+                            GlassRole role) {
+        int padding = optics.oneMate && KyantLens.isAvailable()
+                ? KyantLens.appPadding(density, role) : padding(optics, spec, density);
+        return cost(width, height, padding, passes(optics, spec, density));
     }
 
     public long capacity() {

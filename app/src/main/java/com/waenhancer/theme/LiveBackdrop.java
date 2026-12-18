@@ -192,6 +192,16 @@ final class LiveBackdrop {
      * @return true when a drawable recording was produced
      */
     boolean capture(int width, int height, float radiusPx, float density, GlassSpec spec, Painter painter) {
+        return capture(width, height, radiusPx, density, spec, painter, null);
+    }
+
+    /**
+     * As {@link #capture(int, int, float, float, GlassSpec, Painter)}, with the OneMate material
+     * of {@code role} (null keeps the baseline material).
+     */
+    boolean capture(int width, int height, float radiusPx, float density, GlassSpec spec, Painter painter,
+                    GlassRole role) {
+        materialRole = role;
         if (!wantsLive(spec)) {
             // Power saving and friends: no recording, no shader, and nothing stale left to draw.
             release();
@@ -266,6 +276,9 @@ final class LiveBackdrop {
     private float oneMateDensity, oneMateRadius, oneMateRim, oneMateHue;
     private int oneMateAlpha, oneMateWidth, oneMateHeight;
     private PaneStage oneMateStage = PaneStage.FINAL;
+    /** The surface's material role for the capture in progress; null is the baseline. */
+    private GlassRole materialRole, oneMateRole;
+    private long oneMateMaterialRevision = -1;
 
     private boolean captureCorrected(int width, int height, float radiusPx, float density,
                                      GlassSpec spec, Painter painter, GlassOptics optics) {
@@ -336,7 +349,9 @@ final class LiveBackdrop {
      */
     private boolean captureOneMate(int width, int height, float radiusPx, float density,
                                    GlassSpec spec, Painter painter) {
-        int padding = KyantLens.appPadding(density);
+        // The margin follows the role's effective blur, so a lighter blur records less and a
+        // stronger one still has real pixels at the rim (LiveBudget charges the same margin).
+        int padding = KyantLens.appPadding(density, materialRole);
         Layout layout = new Layout(width, height, padding, true);
         node.setPosition(0, 0, layout.nodeWidth, layout.nodeHeight);
         RecordingCanvas canvas = node.beginRecording(layout.nodeWidth, layout.nodeHeight);
@@ -371,8 +386,13 @@ final class LiveBackdrop {
         PaneStage stage = conversationPane ? PaneStage.selected() : PaneStage.FINAL;
         if (oneMateParams == null || !spec.equals(oneMateSpec) || width != oneMateWidth
                 || height != oneMateHeight || radiusPx != oneMateRadius || density != oneMateDensity
-                || alpha != oneMateAlpha || rim != oneMateRim || hue != oneMateHue || stage != oneMateStage) {
+                || alpha != oneMateAlpha || rim != oneMateRim || hue != oneMateHue || stage != oneMateStage
+                || materialRole != oneMateRole || KyantLens.materialRevision() != oneMateMaterialRevision) {
             oneMateParams = KyantLens.appSurface(spec, width, height, radiusPx, density, alpha);
+            KyantLens.applyMaterial(oneMateParams, KyantLens.material(materialRole), width, height,
+                    radiusPx, density, KyantLens.REFRACTION_DP);
+            oneMateRole = materialRole;
+            oneMateMaterialRevision = KyantLens.materialRevision();
             oneMateParams.paneCoverage = conversationPane ? 1f : 0f;
             oneMateParams.paneStage = stage.ordinal();
             if (stage == PaneStage.RAW) oneMateParams.blurRadius = 0f;
@@ -474,6 +494,8 @@ final class LiveBackdrop {
                         + " refractBandPx=" + installedOneMateParams.refractHeight
                         + " refractMaxPx=" + installedOneMateParams.refractAmount
                         + " cornerPx=" + oneMateRadius + " light=blurred-outline"
+                        + " role=" + (oneMateRole == null ? "none" : oneMateRole.key)
+                        + " material=" + KyantLens.material(oneMateRole).key()
                         + " transform=global-to-local mask="
                         + (conversationPane ? "rounded-sdf-only" : "rounded-sdf")
                         + " sourceOver=" + (conversationPane ? "opaque-inside" : "source-alpha")

@@ -29,7 +29,9 @@ import com.waenhancer.diagnostics.InspectorTrace;
 import com.waenhancer.theme.FmxHeaderPresentation;
 import com.waenhancer.theme.GlassMaterialDrawable;
 import com.waenhancer.theme.GlassPane;
+import com.waenhancer.theme.GlassRole;
 import com.waenhancer.theme.GlassSpec;
+import com.waenhancer.theme.SegmentedChromeLayout;
 import com.waenhancer.theme.WallpaperUnderlay;
 import com.waenhancer.theme.ComposerGeometry;
 import com.waenhancer.theme.GlassTrace;
@@ -84,6 +86,8 @@ final class ConversationGlassPanes {
         /** The material for an enabled surface; the panes ask on every draw. */
         GlassSpec material(View root);
         void report(String key, String message);
+        /** Segmented (iOS-inspired) header and composer; off keeps the single capsules. */
+        default boolean segmentedChrome() { return false; }
     }
 
     /** One conversation window: what was changed and what to put back. */
@@ -98,6 +102,15 @@ final class ConversationGlassPanes {
 
         WallpaperUnderlay band;
         GlassPane capsule, composer;
+        /** Segmented chrome: the header's Back circle and actions capsule (the contact capsule
+         * is {@link #capsule}), and the composer's attach/camera circles. Null when unsplit. */
+        GlassPane backPane, actionsPane;
+        final GlassPane[] composerButtons = new GlassPane[2];
+        /** The composer text capsule while the input is split; empty uses the committed pill. */
+        final Rect composerText = new Rect();
+        /** Native translationX / clip bounds before the header split, restored exactly. */
+        final WeakHashMap<View, Float> segmentShifts = new WeakHashMap<>();
+        final WeakHashMap<View, Rect> segmentClips = new WeakHashMap<>();
         final FmxHeader fmx = new FmxHeader();
         WeakReference<View> root = new WeakReference<>(null);
         boolean suspended;
@@ -362,6 +375,11 @@ final class ConversationGlassPanes {
         if (suspended) finishFmx(screen, "suspended");
         if (screen.capsule != null) screen.capsule.setSuspended(suspended);
         if (screen.composer != null) screen.composer.setSuspended(suspended);
+        if (suspended) {
+            hideSegment(screen.backPane);
+            hideSegment(screen.actionsPane);
+            for (GlassPane button : screen.composerButtons) hideSegment(button);
+        }
     }
 
     /**
@@ -760,7 +778,8 @@ final class ConversationGlassPanes {
         View source = screen.headerSource.get();
         if (screen.capsule == null || screen.capsule.getParent() != holder) {
             screen.capsule = newPane(screen, holder, source, wallpaperOf(screen));
-            screen.capsule.setTopWashStrength(0.12f);
+            screen.capsule.setMaterialRole(GlassRole.CONVERSATION_HEADER);
+            screen.capsule.setTopWashStrength(GlassPane.HEADER_TOP_WASH);
             screen.capsule.setSuspended(screen.suspended || screen.fmx.expanded);
             if (screen.fmx.expanded) screen.capsule.setVisibility(View.INVISIBLE);
             screen.capsule.setSourceResolver(() -> {
@@ -773,9 +792,264 @@ final class ConversationGlassPanes {
         }
         screen.capsule.setSource(source);
         screen.capsule.setUnderlay(wallpaperOf(screen));
-        place(screen.capsule, l, t, r, b, (b - t) / 2f);
+        if (!(toolbar != null && segmentHeader(screen, holder, toolbar, source, inset, t, b, d))) {
+            restoreHeaderSegments(screen);
+            place(screen.capsule, l, t, r, b, (b - t) / 2f);
+        }
         if (toolbar != null) syncHeaderActions(screen, toolbar);
         traceTopContinuity(screen, holder, content);
+    }
+
+    // ── Segmented chrome (iOS-inspired, opt-in) ──────────────────────────────────
+
+    /** Original clip bounds that were null; restored as null. */
+    private static final Rect NO_CLIP = new Rect();
+
+    /**
+     * Splits the compact header into a Back circle, the contact capsule ({@link Screen#capsule})
+     * and an actions capsule. WhatsApp's views keep their layout, IDs, listeners and touch areas:
+     * only the Back arrow and the avatar/title content get a translationX, and the title a clip
+     * at its capsule's end, all recorded and restored by {@link #restoreHeaderSegments}. Anything
+     * not recognised keeps the single capsule: the option off, search, FMX business headers, a
+     * missing Back arrow or title, or too little room.
+     */
+    private boolean segmentHeader(Screen screen, ViewGroup holder, ViewGroup toolbar, View source,
+                                  int inset, int t, int b, float d) {
+        if (!host.segmentedChrome() || screen.fmx.expanded || screen.fmx.host.get() != null) return false;
+        View arrow = findById(toolbar, "whatsapp_toolbar_home");
+        View title = findById(toolbar, "conversation_contact_name");
+        if (arrow == null || !arrow.isShown() || title == null || !title.isShown()) return false;
+        View photo = findById(toolbar, "conversation_contact_photo");
+        View avatar = photo != null && photo.isShown() ? avatarGroup(photo, arrow, d) : null;
+        View text = textGroup(toolbar, arrow, photo, title);
+        if (text == null || (avatar != null && (avatar == text || isAncestor(avatar, text) || isAncestor(text, avatar))))
+            return false;
+        int[] arrowRect = untranslated(screen, holder, arrow);
+        int[] avatarRect = avatar == null ? null : untranslated(screen, holder, avatar);
+        int[] titleRect = untranslated(screen, holder, title);
+        int[] textRect = untranslated(screen, holder, text);
+        if (arrowRect == null || titleRect == null || textRect == null) return false;
+        boolean rtl = holder.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        SegmentedChromeLayout.Header split = SegmentedChromeLayout.header(holder.getWidth(), t, b, inset,
+                Math.round(CHROME_GAP_DP * d), d, arrowRect, avatarRect, titleRect,
+                actionUnion(screen, holder, toolbar), rtl);
+        if (split == null) return false;
+
+        shift(screen, arrow, split.arrowShift);
+        if (avatar != null) shift(screen, avatar, split.contentShift);
+        shift(screen, text, split.contentShift);
+        clipTextEnd(screen, text, textRect, split.contentShift, split.textEdge, rtl);
+
+        screen.backPane = headerSegment(screen, holder, screen.backPane, source);
+        place(screen.backPane, split.back[0], split.back[1], split.back[2], split.back[3],
+                (split.back[3] - split.back[1]) / 2f);
+        place(screen.capsule, split.identity[0], split.identity[1], split.identity[2], split.identity[3],
+                (split.identity[3] - split.identity[1]) / 2f);
+        if (split.actions != null) {
+            screen.actionsPane = headerSegment(screen, holder, screen.actionsPane, source);
+            place(screen.actionsPane, split.actions[0], split.actions[1], split.actions[2], split.actions[3],
+                    (split.actions[3] - split.actions[1]) / 2f);
+        } else {
+            hideSegment(screen.actionsPane);
+        }
+        host.report("conv-header-segmented", "conversation header split into "
+                + (split.actions != null ? 3 : 2) + " surfaces");
+        return true;
+    }
+
+    private GlassPane headerSegment(Screen screen, ViewGroup holder, GlassPane pane, View source) {
+        if (pane == null || pane.getParent() != holder) {
+            removePane(pane);
+            pane = newPane(screen, holder, source, wallpaperOf(screen));
+            pane.setMaterialRole(GlassRole.CONVERSATION_HEADER);
+            pane.setTopWashStrength(GlassPane.HEADER_TOP_WASH);
+            holder.addView(pane, 0, new FrameLayout.LayoutParams(0, 0));
+        }
+        pane.setSource(source);
+        pane.setUnderlay(wallpaperOf(screen));
+        pane.setVisibility(View.VISIBLE);
+        pane.setSuspended(screen.suspended);
+        return pane;
+    }
+
+    /** Puts back every translation and clip the split applied and hides the extra panes. */
+    private static void restoreHeaderSegments(Screen screen) {
+        hideSegment(screen.backPane);
+        hideSegment(screen.actionsPane);
+        if (!screen.segmentShifts.isEmpty()) {
+            for (java.util.Map.Entry<View, Float> entry : new ArrayList<>(screen.segmentShifts.entrySet()))
+                if (entry.getKey() != null) entry.getKey().setTranslationX(entry.getValue());
+            screen.segmentShifts.clear();
+        }
+        if (!screen.segmentClips.isEmpty()) {
+            for (java.util.Map.Entry<View, Rect> entry : new ArrayList<>(screen.segmentClips.entrySet()))
+                if (entry.getKey() != null)
+                    entry.getKey().setClipBounds(entry.getValue() == NO_CLIP ? null : entry.getValue());
+            screen.segmentClips.clear();
+        }
+    }
+
+    private static void hideSegment(GlassPane pane) {
+        if (pane == null) return;
+        if (pane.getVisibility() != View.INVISIBLE) pane.setVisibility(View.INVISIBLE);
+        pane.setSuspended(true);
+    }
+
+    /** The photo's own small frame (it also holds status rings/badges) when there is one. */
+    private static View avatarGroup(View photo, View arrow, float d) {
+        View parent = parentView(photo);
+        if (parent instanceof FrameLayout && parent.getWidth() <= Math.round(72f * d)
+                && parent != arrow && !isAncestor(parent, arrow)) return parent;
+        return photo;
+    }
+
+    /** The smallest view that carries the contact name and status but neither Back nor photo. */
+    private static View textGroup(ViewGroup toolbar, View arrow, View photo, View title) {
+        View contact = findById(toolbar, "conversation_contact");
+        if (contact != null && isAncestor(contact, title) && !isAncestor(contact, arrow)
+                && (photo == null || !isAncestor(contact, photo))) return contact;
+        View parent = parentView(title);
+        if (parent != null && parent != toolbar && !isAncestor(parent, arrow)
+                && (photo == null || !isAncestor(parent, photo))) return parent;
+        return title;
+    }
+
+    /** {@code view}'s rectangle in {@code base} without the translations this split applied. */
+    private int[] untranslated(Screen screen, ViewGroup base, View view) {
+        if (view.getWidth() <= 0 || !rectIn(base, view)) return null;
+        float applied = 0f;
+        for (View v = view; v != null && v != base; v = parentView(v)) {
+            Float original = screen.segmentShifts.get(v);
+            if (original != null) applied += v.getTranslationX() - original;
+        }
+        int dx = Math.round(applied);
+        return new int[]{rect.left - dx, rect.top, rect.right - dx, rect.bottom};
+    }
+
+    /** Union of the visible toolbar action icons, or null when the toolbar has none. */
+    private int[] actionUnion(Screen screen, ViewGroup holder, ViewGroup toolbar) {
+        ViewGroup menu = findByClass(toolbar, "ActionMenuView", 0);
+        if (menu == null || !menu.isShown()) return null;
+        int[] union = null;
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            View child = menu.getChildAt(i);
+            if (!child.isShown() || child.getWidth() <= 0) continue;
+            int[] r = untranslated(screen, holder, child);
+            if (r == null) continue;
+            union = union == null ? r : new int[]{Math.min(union[0], r[0]), Math.min(union[1], r[1]),
+                    Math.max(union[2], r[2]), Math.max(union[3], r[3])};
+        }
+        return union;
+    }
+
+    private static ViewGroup findByClass(View view, String simpleName, int depth) {
+        if (!(view instanceof ViewGroup) || depth > 4) return null;
+        if (view.getClass().getSimpleName().contains(simpleName)) return (ViewGroup) view;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            ViewGroup found = findByClass(group.getChildAt(i), simpleName, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static void shift(Screen screen, View view, int dx) {
+        Float original = screen.segmentShifts.get(view);
+        if (original == null) {
+            original = view.getTranslationX();
+            screen.segmentShifts.put(view, original);
+        }
+        float target = original + dx;
+        if (view.getTranslationX() != target) view.setTranslationX(target);
+    }
+
+    /** Keeps a shifted (possibly long) contact name inside its capsule. Draw-time clip only. */
+    private static void clipTextEnd(Screen screen, View text, int[] untranslated, int dx, int edge, boolean rtl) {
+        if (!screen.segmentClips.containsKey(text)) {
+            Rect original = text.getClipBounds();
+            screen.segmentClips.put(text, original == null ? NO_CLIP : original);
+        }
+        int left = untranslated[0] + dx;
+        int w = text.getWidth(), h = text.getHeight();
+        Rect clip = rtl ? new Rect(Math.max(0, Math.min(w, edge - left)), 0, w, h)
+                : new Rect(0, 0, Math.max(0, Math.min(w, edge - left)), h);
+        if (!clip.equals(text.getClipBounds())) text.setClipBounds(clip);
+    }
+
+    /**
+     * The typing composer as a text capsule plus circles around WhatsApp's own attach and camera
+     * buttons, which stay where WhatsApp laid them out. Only in the plain input state (no
+     * recorder, no reply preview); every other state, and any layout this does not recognise,
+     * keeps the committed single pill. ComposerGeometry/ComposerTransition still decide the
+     * committed pill; this only narrows its drawing.
+     */
+    private void syncComposerSegments(Screen screen, ViewGroup footer, View input, View quote, float d) {
+        GlassPane pane = screen.composer;
+        if (pane == null) return;
+        SegmentedChromeLayout.Composer split = null;
+        if (host.segmentedChrome() && !screen.transition.recording() && pane.getVisibility() == View.VISIBLE
+                && !screen.committedPane.isEmpty() && (quote == null || quote.getAlpha() <= 0f)) {
+            View attach = findById(input, "input_attach_button");
+            View camera = findById(input, "camera_btn");
+            int[][] buttons = {shownRect(footer, attach), shownRect(footer, camera)};
+            Rect p = screen.committedPane;
+            split = SegmentedChromeLayout.composer(footer.getWidth(), new int[]{p.left, p.top, p.right, p.bottom},
+                    buttons, Math.round(CHROME_GAP_DP * d), d,
+                    footer.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+        }
+        if (split == null) {
+            unsplitComposer(screen, d);
+            return;
+        }
+        float radius = Math.min((split.text[3] - split.text[1]) / 2f, COMPOSE_MAX_RADIUS_DP * d);
+        if (!(screen.composerText.left == split.text[0] && screen.composerText.top == split.text[1]
+                && screen.composerText.right == split.text[2] && screen.composerText.bottom == split.text[3])) {
+            screen.composerText.set(split.text[0], split.text[1], split.text[2], split.text[3]);
+            pane.placeNow(split.text[0], split.text[1], split.text[2], split.text[3], radius);
+        }
+        for (int i = 0; i < screen.composerButtons.length; i++) {
+            int[] circle = split.circles[i];
+            if (circle == null) {
+                hideSegment(screen.composerButtons[i]);
+                continue;
+            }
+            GlassPane button = screen.composerButtons[i];
+            if (button == null || button.getParent() != footer) {
+                removePane(button);
+                button = newPane(screen, footer, screen.listHost.get(), wallpaperOf(screen));
+                button.setMaterialRole(GlassRole.COMPOSER);
+                button.setDecorationOnly(true);
+                footer.addView(button, 0, new FrameLayout.LayoutParams(0, 0));
+                screen.composerButtons[i] = button;
+            }
+            button.setSource(screen.listHost.get());
+            button.setUnderlay(wallpaperOf(screen));
+            button.setVisibility(View.VISIBLE);
+            button.setSuspended(screen.suspended);
+            if (button.getLeft() != circle[0] || button.getTop() != circle[1]
+                    || button.getRight() != circle[2] || button.getBottom() != circle[3]) {
+                button.placeNow(circle[0], circle[1], circle[2], circle[3], (circle[2] - circle[0]) / 2f);
+            }
+        }
+        host.report("conv-composer-segmented", "composer split around native attach/camera buttons");
+    }
+
+    /** Back to the committed single pill (recorder, reply, option off, unrecognised layout). */
+    private static void unsplitComposer(Screen screen, float d) {
+        for (GlassPane button : screen.composerButtons) hideSegment(button);
+        if (screen.composerText.isEmpty()) return;
+        screen.composerText.setEmpty();
+        Rect p = screen.committedPane;
+        if (screen.composer != null && !p.isEmpty()) {
+            screen.composer.placeNow(p.left, p.top, p.right, p.bottom,
+                    Math.min(p.height() / 2f, COMPOSE_MAX_RADIUS_DP * d));
+        }
+    }
+
+    private static int[] shownRect(View base, View view) {
+        if (view == null || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0
+                || view.getAlpha() <= 0f) return null;
+        return rectOf(base, view);
     }
 
     private void syncFmx(Screen screen) {
@@ -838,12 +1112,14 @@ final class ConversationGlassPanes {
                 screen.capsule.setVisibility(View.INVISIBLE);
                 screen.capsule.setSuspended(true);
             }
+            restoreHeaderSegments(screen);
             InspectorTrace.glassEvent("FMX_HEADER_EXPANDED",
                     "size=" + card.getWidth() + "x" + card.getHeight());
         }
         if (fmx.pane == null || fmx.pane.getParent() != card) {
             removePane(fmx.pane);
             fmx.pane = newPane(screen, card, list, wallpaperOf(screen));
+            fmx.pane.setMaterialRole(GlassRole.CONVERSATION_HEADER);
             fmx.pane.setDecorationOnly(true);
             fmx.pane.setCoalesceAnimatedGeometry(true);
             card.addView(fmx.pane, 0, new FrameLayout.LayoutParams(0, 0));
@@ -1356,6 +1632,11 @@ final class ConversationGlassPanes {
         restoreHeaderActions(screen);
         ViewGroup holder = screen.holder.get();
         removePane(screen.band);
+        restoreHeaderSegments(screen);
+        removePane(screen.backPane);
+        removePane(screen.actionsPane);
+        screen.backPane = null;
+        screen.actionsPane = null;
         removePane(screen.capsule);
         screen.band = null;
         screen.capsule = null;
@@ -1485,7 +1766,7 @@ final class ConversationGlassPanes {
         screen.footerFingerprint = fingerprint;
         screen.sampledGeneration = screen.layoutGeneration;
         if (screen.composer != null && !screen.committedPane.isEmpty()) {
-            Rect placed = screen.committedPane;
+            Rect placed = screen.composerText.isEmpty() ? screen.committedPane : screen.composerText;
             screen.composer.restoreDecorationBounds(placed.left, placed.top, placed.right, placed.bottom,
                     Math.min(placed.height() / 2f, COMPOSE_MAX_RADIUS_DP
                             * footer.getResources().getDisplayMetrics().density));
@@ -1540,6 +1821,7 @@ final class ConversationGlassPanes {
                     "composer route not resolved; " + describeFooter(footer));
             restoreVoiceDecoration(screen);
             if (screen.composer != null) screen.composer.setVisibility(View.INVISIBLE);
+            for (GlassPane button : screen.composerButtons) hideSegment(button);
             GlassTrace.event(screen.root.get(), screen.composer, footer, "COMPOSER_HIDDEN",
                     "route-unresolved", "epoch=" + screen.transition.epoch()
                             + " bridgeMaxMs=" + ComposerTransition.BRIDGE_MAX_MS);
@@ -1554,6 +1836,7 @@ final class ConversationGlassPanes {
         // Restoring its opaque fill on route entry painted a black bar over the glass (PR #116).
         // Keep the normal-input ownership until the composer is disabled or the input rebinds.
         screen.backingVoice = true;
+        unsplitComposer(screen, d);
         if (GlassProbe.enabled()) screen.backingProbe.voiceSnapshot(footer, voice,
                 findById(footer, "input_layout"), screen.transition.epoch());
         int pad = Math.round(COMPOSE_PAD_DP * d);
@@ -1768,12 +2051,14 @@ final class ConversationGlassPanes {
                     "composer-action-gap", "capsule=" + l + "," + t + "," + r + "," + b
                     + " action=" + actionRect + " state=" + screen.transition.state());
         }
+        syncComposerSegments(screen, footer, input, findReplyPreview(footer), d);
         return true;
     }
 
     private void ensureComposer(Screen screen, ViewGroup footer) {
         if (screen.composer == null || screen.composer.getParent() != footer) {
             screen.composer = newPane(screen, footer, screen.listHost.get(), wallpaperOf(screen));
+            screen.composer.setMaterialRole(GlassRole.COMPOSER);
             screen.composer.setDecorationOnly(true);
             final GlassPane pane = screen.composer;
             pane.setOnLiveRecordingReady(() -> {
@@ -1805,6 +2090,8 @@ final class ConversationGlassPanes {
         float radius = Math.min((b - t) / 2f, COMPOSE_MAX_RADIUS_DP * density);
         pane.placeNow(l, t, r, b, radius);
         screen.committedPane.set(l, t, r, b);
+        // A new committed pill: the segmented composer (if any) re-splits it this frame.
+        screen.composerText.setEmpty();
         if (GlassProbe.enabled()) GlassProbe.event("PANE_COMMIT_AFTER", pane,
                 "epoch=" + screen.transition.epoch() + " live=" + pane.hasLiveRecording()
                         + " committed=" + screen.committedPane.toShortString());
@@ -1910,6 +2197,11 @@ final class ConversationGlassPanes {
         if (screen.composer != null) screen.composer.setOnLiveRecordingReady(null);
         removePane(screen.composer);
         screen.composer = null;
+        for (int i = 0; i < screen.composerButtons.length; i++) {
+            removePane(screen.composerButtons[i]);
+            screen.composerButtons[i] = null;
+        }
+        screen.composerText.setEmpty();
         ViewGroup listHost = screen.listHost.get();
         if (listHost != null && screen.listHostBottomMargin != null
                 && listHost.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
@@ -2964,8 +3256,23 @@ final class ConversationGlassPanes {
         }
     }
 
+    /**
+     * What the panes record behind the chat rows: the same wallpaper the screen shows.
+     *
+     * <p>The floated header (and the lifted composer) extend past WhatsApp's own
+     * {@code conversation_background} view, which only paints inside its bounds. On screen the
+     * continuity layer ({@link Screen#band}, full window, same cover projection) fills the rest.
+     * Recording only the native view left those areas to the opaque window substrate, black in
+     * the dark theme, so the glass refracted black: a dark veil even at 0% tint. Record the
+     * continuity layer whenever it is laid out; otherwise the native view, as before.</p>
+     */
     private static List<View> wallpaperOf(Screen screen) {
+        WallpaperUnderlay band = screen.band;
         View wallpaper = screen.wallpaper.get();
+        if (band != null && wallpaper != null && band.isAttachedToWindow()
+                && band.getWidth() > 0 && band.getHeight() > 0) {
+            return Collections.singletonList(band);
+        }
         return wallpaper == null ? Collections.emptyList() : Collections.singletonList(wallpaper);
     }
 
