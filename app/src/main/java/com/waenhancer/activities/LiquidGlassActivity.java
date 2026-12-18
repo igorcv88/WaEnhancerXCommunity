@@ -668,6 +668,11 @@ public class LiquidGlassActivity extends AppCompatActivity {
             float value = role == null ? set.global().get(param) : set.effective(role).get(param);
             com.waenhancer.theme.GlassRole reference = role == null ? com.waenhancer.theme.GlassRole.TOOLBARS : role;
             if (!Float.isFinite(value)) value = reference.baseline(param);
+            if (!Float.isFinite(value) && param == com.waenhancer.theme.GlassMaterial.Param.TINT) {
+                value = com.waenhancer.theme.KyantLens.legacySurfaceAlpha(
+                        com.waenhancer.config.LiquidGlassSettings.opacityPercent(prefs),
+                        com.waenhancer.config.LiquidGlassSettings.MATERIAL.recommendedOpacityPercent());
+            }
             String shown = Float.isFinite(value) ? param.format(value) : "follows the opacity slider";
             label.setText(param.label + ": " + shown + (custom ? " · Custom" : " · Inherited"));
             float position = Float.isFinite(value) ? value * scale : param.min * scale;
