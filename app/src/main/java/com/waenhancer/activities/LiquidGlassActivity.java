@@ -89,6 +89,7 @@ public class LiquidGlassActivity extends AppCompatActivity {
                             : LiquidGlassOptics.RENDERER_CLASSIC).apply();
                 });
         addRimIntensityRow();
+        addMaterialLayersSection();
 
         addSection("Home");
         addBarRow();
@@ -535,6 +536,168 @@ public class LiquidGlassActivity extends AppCompatActivity {
             if (LiquidGlassOptics.CLEAR.equals(key)) enabled &= filtering && adaptive;
             control.setEnabled(enabled);
         }
+    }
+
+    // ── Material layers (OneMate) ─────────────────────────────────────────────────
+
+    private MaterialButton restoreProfile;
+    private MaterialSwitch segmentedSwitch;
+
+    /**
+     * Global and per-surface OneMate material. A surface's value is Custom when it has its own
+     * override, otherwise Inherited from the global layer, then from the calibrated baseline.
+     * Nothing is written until a slider is released, so the current look is the default.
+     */
+    private void addMaterialLayersSection() {
+        addSection("Material per surface");
+        addCaption("OneMate only. Each surface inherits the global material unless it has its own "
+                + "value. Blur does not apply to message bubbles: they share one wallpaper texture "
+                + "blurred once for the whole chat. Top wash applies to the chat header only.");
+
+        MaterialButton clear = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        clear.setText("Apply Clear / iOS-inspired header and composer");
+        clear.setOnClickListener(v -> {
+            com.waenhancer.config.LiquidGlassMaterials.applyClearProfile(prefs);
+            refreshMaterialControls();
+            notifyChanged();
+        });
+        controls.addView(clear);
+        restoreProfile = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        restoreProfile.setText("Restore material before the profile");
+        restoreProfile.setOnClickListener(v -> {
+            com.waenhancer.config.LiquidGlassMaterials.restorePrevious(prefs);
+            refreshMaterialControls();
+            notifyChanged();
+        });
+        controls.addView(restoreProfile);
+        addCaption("Clear: 20dp blur, 5% tint, no top wash, a 10dp edge band at 40%, 15% core "
+                + "refraction, a thinner and quieter rim and no dispersion, plus the segmented "
+                + "layout. Only the chat header and composer change; restore puts back exactly the "
+                + "values you had before, for a side-by-side comparison.");
+
+        segmentedSwitch = addSwitchRow("Segmented chat header and composer (experimental)",
+                "Back as a circle, the contact as a capsule and the actions as their own capsule; "
+                        + "in the composer, attach and camera as circles beside the text capsule. "
+                        + "Business headers, search, recording and replies keep the single capsule.",
+                com.waenhancer.config.LiquidGlassMaterials.segmented(prefs),
+                checked -> prefs.edit().putBoolean(
+                        com.waenhancer.config.LiquidGlassMaterials.SEGMENTED, checked).apply());
+
+        MaterialButton global = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        global.setText("Global material");
+        global.setOnClickListener(v -> showMaterialEditor(null));
+        controls.addView(global);
+        for (com.waenhancer.theme.GlassRole role : com.waenhancer.theme.GlassRole.values()) {
+            MaterialButton button = new MaterialButton(this, null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            button.setText(role.title);
+            button.setOnClickListener(v -> showMaterialEditor(role));
+            controls.addView(button);
+        }
+        refreshMaterialControls();
+    }
+
+    private void refreshMaterialControls() {
+        if (restoreProfile != null)
+            restoreProfile.setEnabled(com.waenhancer.config.LiquidGlassMaterials.hasPrevious(prefs));
+        if (segmentedSwitch != null) {
+            boolean on = com.waenhancer.config.LiquidGlassMaterials.segmented(prefs);
+            if (segmentedSwitch.isChecked() != on) {
+                // Reflect the profile's change without writing it again.
+                segmentedSwitch.setOnCheckedChangeListener(null);
+                segmentedSwitch.setChecked(on);
+                segmentedSwitch.setOnCheckedChangeListener((button, isChecked) -> {
+                    prefs.edit().putBoolean(com.waenhancer.config.LiquidGlassMaterials.SEGMENTED, isChecked).apply();
+                    notifyChanged();
+                });
+            }
+        }
+    }
+
+    /** Sliders for one layer: null is the global layer. */
+    private void showMaterialEditor(@Nullable com.waenhancer.theme.GlassRole role) {
+        String layer = role == null ? com.waenhancer.config.LiquidGlassMaterials.GLOBAL : role.key;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(20), dp(8), dp(20), dp(8));
+        java.util.List<Runnable> refreshers = new java.util.ArrayList<>();
+        for (com.waenhancer.theme.GlassMaterial.Param param : com.waenhancer.theme.GlassMaterial.Param.values()) {
+            if (role != null && !role.supports(param)) continue;
+            if (role == null && param == com.waenhancer.theme.GlassMaterial.Param.TOP_WASH) {
+                // Header-only: shown under the chat header, not as a global value.
+                continue;
+            }
+            addMaterialRow(list, role, layer, param, refreshers);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(role == null ? "Global material" : role.title)
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(role == null ? "Reset global" : "Reset surface", (dialog, which) -> {
+                    SharedPreferences.Editor editor = prefs.edit();
+                    com.waenhancer.config.LiquidGlassMaterials.clearLayer(editor, layer);
+                    editor.apply();
+                    notifyChanged();
+                })
+                .show();
+    }
+
+    private void addMaterialRow(LinearLayout list, @Nullable com.waenhancer.theme.GlassRole role, String layer,
+                                com.waenhancer.theme.GlassMaterial.Param param, java.util.List<Runnable> refreshers) {
+        boolean percent = param.unit == com.waenhancer.theme.GlassMaterial.Param.Unit.PERCENT;
+        float scale = percent ? 100f : 1f;
+        float step = percent ? 1f : (param.max <= 4f ? 0.25f : 1f);
+        TextView label = new TextView(this);
+        label.setTextSize(14);
+        label.setPadding(0, dp(10), 0, 0);
+        Slider slider = new Slider(this);
+        slider.setValueFrom(param.min * scale);
+        slider.setValueTo(param.max * scale);
+        slider.setStepSize(step);
+        MaterialButton reset = new MaterialButton(this, null,
+                android.R.attr.borderlessButtonStyle);
+        reset.setText("Use inherited value");
+        Runnable refresh = () -> {
+            com.waenhancer.theme.GlassMaterialSet set = com.waenhancer.config.LiquidGlassMaterials.read(prefs);
+            boolean custom = role == null ? set.global().has(param) : set.own(role).has(param);
+            float value = role == null ? set.global().get(param) : set.effective(role).get(param);
+            com.waenhancer.theme.GlassRole reference = role == null ? com.waenhancer.theme.GlassRole.TOOLBARS : role;
+            if (!Float.isFinite(value)) value = reference.baseline(param);
+            String shown = Float.isFinite(value) ? param.format(value) : "follows the opacity slider";
+            label.setText(param.label + ": " + shown + (custom ? " · Custom" : " · Inherited"));
+            float position = Float.isFinite(value) ? value * scale : param.min * scale;
+            position = Math.round(position / step) * step;
+            slider.setValue(Math.max(slider.getValueFrom(), Math.min(slider.getValueTo(), position)));
+            reset.setEnabled(custom);
+        };
+        slider.addOnChangeListener((bar, value, fromUser) -> {
+            if (fromUser) label.setText(param.label + ": " + param.format(value / scale) + " · Custom");
+        });
+        slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(@androidx.annotation.NonNull Slider bar) { }
+            @Override public void onStopTrackingTouch(@androidx.annotation.NonNull Slider bar) {
+                SharedPreferences.Editor editor = prefs.edit();
+                com.waenhancer.config.LiquidGlassMaterials.put(editor, layer, param, bar.getValue() / scale);
+                editor.apply();
+                refresh.run();
+                notifyChanged();
+            }
+        });
+        reset.setOnClickListener(v -> {
+            prefs.edit().remove(com.waenhancer.config.LiquidGlassMaterials.key(layer, param)).apply();
+            refresh.run();
+            notifyChanged();
+        });
+        refresh.run();
+        refreshers.add(refresh);
+        list.addView(label);
+        list.addView(slider);
+        list.addView(reset);
     }
 
     private void addSurfaceRow(String title, String summary, String key) {
