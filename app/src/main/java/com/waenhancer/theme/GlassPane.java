@@ -129,8 +129,29 @@ public final class GlassPane extends FrameLayout {
         });
     }
 
+    /** The compact header's calibrated top wash (12% at the top edge, 3% at the bottom). */
+    public static final float HEADER_TOP_WASH = 0.12f;
+
     /** Header-only neutral veil inside the *live* lens; never used as an unavailable fallback. */
     private float topWashStrength;
+    /** Which material layer this pane renders with; null keeps the baseline material. */
+    private GlassRole materialRole;
+    private long materialRevision = -1;
+
+    public void setMaterialRole(GlassRole role) {
+        if (materialRole == role) return;
+        materialRole = role;
+        revalidate("material-role-changed");
+        invalidate();
+    }
+
+    public GlassRole materialRole() { return materialRole; }
+
+    /** The owner's wash, unless the role's material sets its own (0-22%). */
+    private float effectiveTopWash() {
+        if (topWashStrength <= 0f) return 0f;
+        return Math.max(0f, Math.min(0.22f, KyantLens.topWash(materialRole, topWashStrength)));
+    }
     private final Paint topWashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int topWashHeight = -1, topWashColor;
     private float topWashApplied = -1f;
@@ -144,15 +165,16 @@ public final class GlassPane extends FrameLayout {
     }
 
     private void drawTopWash(Canvas canvas, GlassSpec material) {
-        if (topWashStrength <= 0f || getHeight() <= 0) return;
+        float strength = effectiveTopWash();
+        if (strength <= 0f || getHeight() <= 0) return;
         int rgb = SemanticTheme.relativeLuminance(material.contentColor) > 0.5d
                 ? Color.BLACK : Color.WHITE;
-        if (topWashHeight != getHeight() || topWashColor != rgb || topWashApplied != topWashStrength) {
+        if (topWashHeight != getHeight() || topWashColor != rgb || topWashApplied != strength) {
             topWashHeight = getHeight();
             topWashColor = rgb;
-            topWashApplied = topWashStrength;
-            int top = (Math.round(255f * topWashStrength) << 24) | (rgb & 0xFFFFFF);
-            int bottom = (Math.round(255f * topWashStrength * 0.25f) << 24) | (rgb & 0xFFFFFF);
+            topWashApplied = strength;
+            int top = (Math.round(255f * strength) << 24) | (rgb & 0xFFFFFF);
+            int bottom = (Math.round(255f * strength * 0.25f) << 24) | (rgb & 0xFFFFFF);
             topWashPaint.setShader(new LinearGradient(0f, 0f, 0f, getHeight(),
                     top, bottom, Shader.TileMode.CLAMP));
         }
@@ -464,8 +486,11 @@ public final class GlassPane extends FrameLayout {
                 lastSourceReady = sourceReady; lastUnderlayReady = underlayReady;
                 revalidate("source-readiness-changed");
             }
-            if (opticsRevision != GlassOptics.revision() || !material.equals(captureMaterial)) {
+            if (opticsRevision != GlassOptics.revision() || !material.equals(captureMaterial)
+                    || materialRevision != KyantLens.materialRevision()) {
                 opticsRevision = GlassOptics.revision(); captureMaterial = material;
+                materialRevision = KyantLens.materialRevision();
+                topWashHeight = -1;
                 revalidate("material-changed");
             }
             boolean geometryChanged = captureWidth != getWidth() || captureHeight != getHeight()
@@ -550,7 +575,8 @@ public final class GlassPane extends FrameLayout {
             if (damageDriven) {
                 // One budget per window (LG-12): a pane is admitted like any other live surface.
                 LiveBudget budget = LiveBudget.forWindow(getRootView());
-                boolean admitted = budget.admitPane(this, LiveBudget.cost(getWidth(), getHeight(), material, density, optics));
+                boolean admitted = budget.admitPane(this, LiveBudget.cost(getWidth(), getHeight(), material,
+                        density, optics, materialRole));
                 String status = admitted ? "admitted" : "refused";
                 if (!status.equals(budgetStatus)) {
                     budgetStatus = status;
@@ -580,7 +606,7 @@ public final class GlassPane extends FrameLayout {
             }
             boolean captured = backdrop.capture(getWidth(), getHeight(), radius(), density, material,
                     (canvas, padding) -> exact ? paintExact(canvas, captureSource, substrate)
-                            : paint(canvas, captureSource));
+                            : paint(canvas, captureSource), materialRole);
             boolean outlineClip = !backdrop.ownsPaneMask();
             if (getClipToOutline() != outlineClip) setClipToOutline(outlineClip);
             if (GlassProbe.enabled()) {

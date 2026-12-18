@@ -79,6 +79,13 @@ public final class KyantLens {
             // Bubble Colors: the chosen colour as a linear-light filter (rgb) and its amount (a).
             // Zero amount for every other surface.
             + "uniform float4 uHue;\n"
+            // Independent material controls (app chrome and bubbles only). The defaults
+            // (core 0, body 0, dynamic 1, bevel 1, dispersion 0) reproduce the baseline.
+            + "uniform float uCore;\n"
+            + "uniform float uBody;\n"
+            + "uniform float uDynamic;\n"
+            + "uniform float uBevel;\n"
+            + "uniform float uDispersion;\n"
             + "\n"
             + "float sdRR(float2 p, float2 b, float r) {\n"
             + "    float2 q = abs(p) - b + r;\n"
@@ -147,7 +154,17 @@ public final class KyantLens {
             // normal derivative stays positive, so it cannot fold the source over itself.
             + "            float d = uRefractA * x * x * (3.0 - 2.0 * x);\n"
             + "            float2 n = gradRR(p, hs, r);\n"
-            + "            col = float4(content.eval(coord - d * n));\n"
+            + "            if (uDispersion > 0.0) {\n"
+            // Every channel uses the same bounded map scaled down (never up), so each one
+            // keeps the positive Jacobian of the baseline; the split vanishes with d.
+            + "                float s = 0.35 * uDispersion;\n"
+            + "                float4 cr = float4(content.eval(coord - d * n));\n"
+            + "                float4 cg = float4(content.eval(coord - d * (1.0 - 0.5 * s) * n));\n"
+            + "                float4 cb = float4(content.eval(coord - d * (1.0 - s) * n));\n"
+            + "                col = float4(cr.r, cg.g, cb.b, (cr.a + cg.a + cb.a) / 3.0);\n"
+            + "            } else {\n"
+            + "                col = float4(content.eval(coord - d * n));\n"
+            + "            }\n"
             // A partial source can leave the shifted sample less covered than the body.
             // Restore only coverage present at this position in the same blurred input.
             + "            if (col.a < 0.999) {\n"
@@ -179,6 +196,22 @@ public final class KyantLens {
             + "                col = float4(content.eval(rc));\n"
             + "            }\n"
             + "        }\n"
+            + "    } else if (uAppChrome > 0.5 && uCore > 0.0 && outside < 0.5) {\n"
+            // Core dome: an anisotropic scaling toward the centre, faded in from the end of
+            // the edge band to the medial depth. Each axis shrinks by at most uCore (< 1), so
+            // the map stays inside the shape (sdRR is monotone in |x| and |y|) and its
+            // Jacobian determinant is AB + A·b·v + B·a·u > 0. Zero in the band, so it never
+            // compounds the edge map's compression.
+            + "        float band = (uRefractA > 0.0) ? uRefractH : 0.0;\n"
+            + "        float dmax = min(hs.x, hs.y);\n"
+            + "        float w = dmax > band + 0.5 ? smoothstep(band, dmax, depth) : 0.0;\n"
+            + "        float2 k = uCore * float2(min(1.0, hs.y / max(hs.x, 0.0001)),\n"
+            + "                                  min(1.0, hs.x / max(hs.y, 0.0001)));\n"
+            + "        col = float4(content.eval(coord - p * k * w));\n"
+            + "        if (col.a < 0.999) {\n"
+            + "            float4 base = float4(content.eval(coord));\n"
+            + "            col += base * (max(base.a - col.a, 0.0) / max(base.a, 0.0001));\n"
+            + "        }\n"
             + "    } else {\n"
             + "        col = float4(content.eval(coord));\n"
             + "    }\n"
@@ -203,6 +236,8 @@ public final class KyantLens {
             + "    }\n"
             // Surface: the flat tint drawn over the lensed backdrop (premultiplied source-over).
             + "    col = col * (1.0 - uTint.a) + float4(uTint.rgb * uTint.a, uTint.a);\n"
+            // Body light: a moderate multiplicative gain. Black stays black; no white veil.
+            + "    if (uBody > 0.0) col.rgb = min(col.rgb * (1.0 + 0.35 * uBody), float3(col.a));\n"
             + "\n"
             // Inner shadow: the crescent between the shape and itself moved down, softened.
             + "    if (uShadowA > 0.0 && uShadowR > 0.0) {\n"
@@ -244,10 +279,13 @@ public final class KyantLens {
             + "        float contour = exp(-0.5 * depth * depth / (sigma * sigma));\n"
             + "        float contourGain = (0.10 + 0.20 * smoothstep(0.0, 0.75, luminance))\n"
             + "                          * (0.85 + 0.15 * clamp(light, 0.0, 1.0)) * uContourGain;\n"
+            // App chrome: the 0.08 floor is the persistent contour; the luminance term and
+            // the directional term are the dynamic share (uDynamic 1 = baseline).
             + "        if (uAppChrome > 0.5) contourGain =\n"
-            + "                (0.08 + 0.42 * smoothstep(0.08, 0.85, luminance))\n"
-            + "                * (0.85 + 0.15 * clamp(light, 0.0, 1.0)) * uContourGain;\n"
-            + "        float bevelGain = light * envelope * uHighlight * response;\n"
+            + "                (0.08 + 0.42 * smoothstep(0.08, 0.85, luminance) * uDynamic)\n"
+            + "                * mix(1.0, 0.85 + 0.15 * clamp(light, 0.0, 1.0), min(uDynamic, 1.0)) * uContourGain;\n"
+            + "        float bevelGain = light * envelope * uHighlight * response\n"
+            + "                * (uAppChrome > 0.5 ? uBevel : 1.0);\n"
             // A bright message/photo moving behind one segment increases the local grazing
             // glint, while the opposite segment retains its own lower luminance. Only the live
             // backdrop pixel is sampled; this is never a fixed decorative stroke.
@@ -256,7 +294,7 @@ public final class KyantLens {
             // band widths so the body inside the rim stays exactly the material colour.
             + "        float glint = whiteEdge * whiteEdge * exp(-depth / max(uBloom * 1.6, 1.0))\n"
             + "                    * (1.0 - smoothstep(band, band * 2.0, depth))\n"
-            + "                    * 0.14 * uContourGain;\n"
+            + "                    * 0.14 * uContourGain * (uAppChrome > 0.5 ? uDynamic : 1.0);\n"
             + "        if (uAppChrome > 0.5) {\n"
             // Screen app-chrome rims towards white, tinted slightly by the local backdrop.
             // Keep the approved floating navbar's previous contour calculation unchanged.
@@ -308,6 +346,8 @@ public final class KyantLens {
         float fullCover;
         /** Bubble Colors (see uHue): linear-light filter of the chosen colour and the amount; 0 elsewhere. */
         float filterR = 1f, filterG = 1f, filterB = 1f, hueAmount;
+        /** Independent material controls; these defaults are the calibrated baseline. */
+        float core, body, dynamic = 1f, bevel = 1f, dispersion;
 
         String key() {
             return refractHeight + ":" + refractAmount + ":" + depth + ":" + chroma + ":" + tint
@@ -315,7 +355,8 @@ public final class KyantLens {
                     + ":" + l1x + ":" + l1y + ":" + l1z + ":" + l1i + ":" + l2x + ":" + l2y
                     + ":" + l2z + ":" + l2i + ":" + shadowRadius + ":" + shadowAlpha
                     + ":" + saturation + ":" + blurRadius + ":" + contourGain + ":" + appChrome
-                    + ":" + paneCoverage + ":" + paneStage + ":" + fullCover + ":" + filterR + ":" + filterG + ":" + filterB + ":" + hueAmount;
+                    + ":" + paneCoverage + ":" + paneStage + ":" + fullCover + ":" + filterR + ":" + filterG + ":" + filterB + ":" + hueAmount
+                    + ":" + core + ":" + body + ":" + dynamic + ":" + bevel + ":" + dispersion;
         }
     }
 
@@ -471,6 +512,99 @@ public final class KyantLens {
     /** Matches appSurface blur; used by both capture and admission accounting. */
     static int appPadding(float density) {
         return padding(density, APP_BLUR_DP);
+    }
+
+    /** The recording margin for {@code role}'s effective blur; the baseline margin without one. */
+    static int appPadding(float density, GlassRole role) {
+        float blur = material(role).get(GlassMaterial.Param.BLUR);
+        return Float.isFinite(blur) ? padding(density, blur) : appPadding(density);
+    }
+
+    // ---------------------------------------------------------------- independent material
+
+    /**
+     * The safe core magnification at 100%: each axis may shrink toward the centre by at most this
+     * share, so the core map's Jacobian stays at or above 1 − CORE_MAX in every direction.
+     */
+    static final float CORE_MAX = 0.30f;
+
+    private static volatile GlassMaterialSet materials = GlassMaterialSet.BASELINE;
+    private static volatile long materialRevision;
+
+    /**
+     * Publishes the material layers read by the hook that owns the preferences (no preference is
+     * read in this package). Returns true when anything a surface renders with changed; the
+     * revision then moves so panes, drawables and recorded bubbles rebuild once.
+     */
+    public static synchronized boolean publishMaterials(GlassMaterialSet next) {
+        GlassMaterialSet value = next == null ? GlassMaterialSet.BASELINE : next;
+        if (value.equals(materials)) return false;
+        materials = value;
+        materialRevision++;
+        return true;
+    }
+
+    public static GlassMaterialSet materials() {
+        return materials;
+    }
+
+    static long materialRevision() {
+        return materialRevision;
+    }
+
+    /** What {@code role} renders with now; INHERIT (the baseline) for an unclassified surface. */
+    static GlassMaterial material(GlassRole role) {
+        return materials.effective(role);
+    }
+
+    /** Header top-wash alpha for this role, or {@code fallback} when the material does not set it. */
+    static float topWash(GlassRole role, float fallback) {
+        float value = material(role).get(GlassMaterial.Param.TOP_WASH);
+        return Float.isFinite(value) ? value : fallback;
+    }
+
+    /** The legacy opacity slider's literal wash alpha, for settings that show the inherited value. */
+    public static float legacySurfaceAlpha(float opacityPercent, int recommendedPercent) {
+        return surfaceAlpha(opacityPercent, recommendedPercent);
+    }
+
+    /**
+     * Applies {@code material} over the baseline {@code p} for a {@code width}×{@code height}
+     * surface. Every unset value leaves the baseline untouched, so an empty material is the exact
+     * previous effect. The edge band keeps the existing geometric caps (40% of the short side,
+     * the corner radius, displacement at most 55% of the band).
+     */
+    static void applyMaterial(Params p, GlassMaterial material, int width, int height, float radius,
+                              float density, float baselineBandDp) {
+        if (material == null || material.isEmpty()) return;
+        float tint = material.get(GlassMaterial.Param.TINT);
+        if (Float.isFinite(tint)) p.tint = (Math.round(tint * 255f) << 24) | (p.tint & 0x00FFFFFF);
+        float blur = material.get(GlassMaterial.Param.BLUR);
+        if (Float.isFinite(blur)) p.blurRadius = blurRadiusPx(density, blur);
+        float band = material.get(GlassMaterial.Param.EDGE_BAND);
+        float strength = material.get(GlassMaterial.Param.EDGE_STRENGTH);
+        if (Float.isFinite(band) || Float.isFinite(strength)) {
+            float requested = (Float.isFinite(band) ? band : baselineBandDp) * density;
+            float capped = Math.min(requested, Math.min(width, height) * APP_MAX_BAND_FRACTION);
+            if (radius > 0f) capped = Math.min(capped, radius);
+            capped = Math.max(0f, capped);
+            p.refractHeight = capped;
+            p.refractAmount = (Float.isFinite(strength) ? strength : 1f) * APP_MAX_SHIFT_FRACTION * capped;
+        }
+        float core = material.get(GlassMaterial.Param.CORE);
+        if (Float.isFinite(core)) p.core = core * CORE_MAX;
+        float body = material.get(GlassMaterial.Param.BODY_LIGHT);
+        if (Float.isFinite(body)) p.body = body;
+        float rim = material.get(GlassMaterial.Param.RIM);
+        if (Float.isFinite(rim)) p.contourGain *= rim;
+        float rimWidth = material.get(GlassMaterial.Param.RIM_WIDTH);
+        if (Float.isFinite(rimWidth)) p.strokeWidth = rimWidth * density;
+        float dynamic = material.get(GlassMaterial.Param.DYNAMIC_LIGHT);
+        if (Float.isFinite(dynamic)) p.dynamic = dynamic;
+        float bevel = material.get(GlassMaterial.Param.BEVEL_LIGHT);
+        if (Float.isFinite(bevel)) p.bevel = bevel;
+        float dispersion = material.get(GlassMaterial.Param.DISPERSION);
+        if (Float.isFinite(dispersion)) p.dispersion = dispersion;
     }
 
     private static int padding(float density, float blurDp) {
@@ -687,7 +821,11 @@ public final class KyantLens {
         shader.setFloatUniform("uShadowA", params.shadowAlpha);
         shader.setFloatUniform("uFullCover", params.fullCover);
         shader.setFloatUniform("uHue", params.filterR, params.filterG, params.filterB, params.hueAmount);
-
+        shader.setFloatUniform("uCore", params.core);
+        shader.setFloatUniform("uBody", params.body);
+        shader.setFloatUniform("uDynamic", params.dynamic);
+        shader.setFloatUniform("uBevel", params.bevel);
+        shader.setFloatUniform("uDispersion", params.dispersion);
     }
 
     RenderEffect effect() {
