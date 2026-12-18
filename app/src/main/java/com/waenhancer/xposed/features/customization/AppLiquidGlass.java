@@ -2620,8 +2620,7 @@ public final class AppLiquidGlass extends Feature {
             // Bubble Colors, when chosen, tints the glass like it tints native bubbles; the wash
             // follows the untinted material, whose content colour the glass rows' text uses.
             GlassSpec base = resolvedMaterial();
-            return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base,
-                    LiquidGlassMaterials.bubbleRole(outgoing));
+            return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base, LiquidGlassMaterials.bubbleRole(outgoing));
         }
 
         /** Same-frame wallpaper alignment for every glass bubble (property updates only). */

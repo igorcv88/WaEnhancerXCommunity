@@ -602,7 +602,7 @@ public class BubbleGlassStabilityTest {
         String glass = read(GLASS);
         assertTrue(glass.contains("KyantLens.neutralWash(base), density);"));
         assertTrue(glass.contains("params.tint = (params.tint & 0xFF000000) | washRgb;"));
-        assertTrue(read(APP).contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base);"));
+        assertTrue(read(APP).contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base, LiquidGlassMaterials.bubbleRole(outgoing));"));
     }
 
     @Test public void bubbleColourAmountRebuildsRecordedRows() throws IOException {
