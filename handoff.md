@@ -2,6 +2,23 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Liquid Glass material layers and segmented chat chrome (2026-12-18)
+
+Branch `feat/conversation-clear-glass-controls` (draft PR, preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
+
+- **P0 (capture fidelity).** Static analysis found no path that makes glass bubbles native inside the header or composer capture. Rows re-record on their own canvas and the capture replays their nodes. No guard was changed, and the PR #180 fix was kept. Device proof uses the `WAEXPaneRaw`/`WAEXPaneBlur` log tags and the `Native.CAPTURE` counters, all NOT_TESTED.
+- **P1 (material layers).** There is a global layer and one layer per role for 12 parameters, under `liquid_glass_material_<layer>_<param>`.
+  - Missing keys inherit, so the default output is unchanged.
+  - Values are read once per resume. `Params.key()`, capture padding and `LiveBudget` follow the effective blur.
+  - Bubbles accept every parameter except blur, because they share one pre-blurred texture.
+  - The Clear / iOS-inspired profile changes only the header and composer, and can be restored exactly.
+- **P2/P3 (segmented chrome).** Off by default, under `liquid_glass_segmented_chrome`.
+  - Header: Back circle, contact capsule and actions capsule, using translations and clips only. The fallback restores them.
+  - Composer: a text capsule plus attach and camera circles, in the typing state only.
+  - FMX, search, recorder and reply keep the single capsule.
+- **Limitations.** Long names are clipped at the capsule edge, not re-ellipsized. Clear values are uncalibrated. Six panes may stress `LiveBudget` on slower GPUs. AGENTS.md asks for non-draft PRs, but this handoff asked for a draft.
+- **Next steps.** Run the five physical checks in the doc on 2.26.46.82. Calibrate Clear against iOS 26. Decide whether segmentation should move native views rather than translate them.
+
 ## PR #186 target DEX correction (2026-12-14 UTC)
 
 This supersedes the initial single-long timestamp rule and the previously deferred call-push item. The consumer base and all twelve split SHA-256 values matched docs/compatibility/offline-target.json. Only the 2.26.46.82 base was re-inspected. No other build or device result is implied.
