@@ -600,7 +600,7 @@ public class BubbleGlassStabilityTest {
         GlassSpec light = base.withBubbleTint(0xFF9ADCF0);
         assertNotEquals("the flip exists in the tinted spec", KyantLens.neutralWash(base), KyantLens.neutralWash(light));
         String glass = read(GLASS);
-        assertTrue(glass.contains("KyantLens.neutralWash(base), density);"));
+        assertTrue(glass.contains("KyantLens.neutralWash(base), density, KyantLens.material(role));"));
         assertTrue(glass.contains("params.tint = (params.tint & 0xFF000000) | washRgb;"));
         assertTrue(read(APP).contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base, LiquidGlassMaterials.bubbleRole(outgoing));"));
     }
