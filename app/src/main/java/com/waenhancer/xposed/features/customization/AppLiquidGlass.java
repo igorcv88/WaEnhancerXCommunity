@@ -25,6 +25,7 @@ import android.widget.PopupWindow;
 import androidx.annotation.NonNull;
 
 import com.waenhancer.config.GlassSurfaceCatalog;
+import com.waenhancer.config.LiquidGlassMaterials;
 import com.waenhancer.config.LiquidGlassOptics;
 import com.waenhancer.config.LiquidGlassSettings;
 import com.waenhancer.config.LiquidGlassSettings.Surface;
@@ -83,9 +84,12 @@ public final class AppLiquidGlass extends Feature {
         @Override public boolean searchEnabled() { return LiquidGlassSettings.isEnabled(prefs, Surface.SEARCH); }
         @Override public void report(String key, String message) { AppLiquidGlass.this.report(key, message); }
     });
+    /** Segmented conversation chrome switch, read with the material layers once per resume. */
+    private volatile boolean segmentedChrome;
     private final ConversationGlassPanes conversation = new ConversationGlassPanes(new ConversationGlassPanes.Host() {
         @Override public boolean toolbarsEnabled() { return LiquidGlassSettings.isEnabled(prefs, Surface.CONVERSATION_HEADER); }
         @Override public boolean composerEnabled() { return LiquidGlassSettings.isEnabled(prefs, Surface.COMPOSER); }
+        @Override public boolean segmentedChrome() { return segmentedChrome; }
         @Override public GlassSpec material(View root) {
             Session session = sessionFor(root);
             return session == null || session.closed ? null : session.resolvedMaterial();
@@ -237,17 +241,22 @@ public final class AppLiquidGlass extends Feature {
      */
     private void publishOptics() {
         GlassOptics optics;
+        boolean materialsChanged = false;
         try {
             optics = LiquidGlassOptics.read(prefs);
             com.waenhancer.theme.KyantLens.publishOpacity(LiquidGlassSettings.opacityPercent(prefs),
                     LiquidGlassSettings.MATERIAL.recommendedOpacityPercent());
             com.waenhancer.theme.KyantLens.publishRimIntensity(LiquidGlassSettings.rimIntensity(prefs));
             com.waenhancer.theme.KyantLens.publishBubbleColourAmount(LiquidGlassSettings.bubbleColourAmount(prefs));
+            // Material layers: one bridge read per resume; surfaces rebuild only if it changed.
+            materialsChanged = com.waenhancer.theme.KyantLens.publishMaterials(LiquidGlassMaterials.read(prefs));
+            segmentedChrome = LiquidGlassMaterials.segmented(prefs);
+            if (materialsChanged) report("material-layers", "material overrides published");
         } catch (Throwable error) {
             optics = GlassOptics.LEGACY;
             report("optics-read", "optics switches unreadable; original renderer: " + error);
         }
-        if (GlassOptics.publish(optics)) {
+        if (GlassOptics.publish(optics) || materialsChanged) {
             XposedBridge.log("[LiquidGlass/App] optics " + optics.key());
             for (WeakReference<Session> reference : new ArrayList<>(sessions.values())) {
                 Session session = reference == null ? null : reference.get();
@@ -2274,7 +2283,8 @@ public final class AppLiquidGlass extends Feature {
                     int captureHeight = binding.rowBased && binding.glass.captureRegionHeight() > 0
                             ? binding.glass.captureRegionHeight() : target.getHeight();
                     long area = temporal && material != null
-                            ? LiveBudget.cost(captureWidth, captureHeight, material, density, optics)
+                            ? LiveBudget.cost(captureWidth, captureHeight, material, density, optics,
+                                    LiquidGlassMaterials.role(binding.surface))
                             : (long) captureWidth * captureHeight;
                     if (binding.width != target.getWidth() || binding.height != target.getHeight()) {
                         binding.width = target.getWidth(); binding.height = target.getHeight();
@@ -2610,7 +2620,8 @@ public final class AppLiquidGlass extends Feature {
             // Bubble Colors, when chosen, tints the glass like it tints native bubbles; the wash
             // follows the untinted material, whose content colour the glass rows' text uses.
             GlassSpec base = resolvedMaterial();
-            return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base);
+            return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base,
+                    LiquidGlassMaterials.bubbleRole(outgoing));
         }
 
         /** Same-frame wallpaper alignment for every glass bubble (property updates only). */
@@ -2882,6 +2893,7 @@ public final class AppLiquidGlass extends Feature {
                 Binding binding = new Binding(view, view.getBackground(), surface, nativeMask);
                 binding.glass = new GlassMaterialDrawable(view, binding.original,
                         () -> LiquidGlassSettings.isEnabled(prefs, surface) ? resolvedMaterial() : null, GlassSurfaceCatalog.radiusDp(surface), nativeMask);
+                binding.glass.setMaterialRole(LiquidGlassMaterials.role(surface));
                 bindings.put(view, binding);
                 installing = true;
                 view.setBackgroundTintList(null);
