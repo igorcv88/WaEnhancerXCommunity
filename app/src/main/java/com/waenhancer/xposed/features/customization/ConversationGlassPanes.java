@@ -3256,8 +3256,23 @@ final class ConversationGlassPanes {
         }
     }
 
+    /**
+     * What the panes record behind the chat rows: the same wallpaper the screen shows.
+     *
+     * <p>The floated header (and the lifted composer) extend past WhatsApp's own
+     * {@code conversation_background} view, which only paints inside its bounds. On screen the
+     * continuity layer ({@link Screen#band}, full window, same cover projection) fills the rest.
+     * Recording only the native view left those areas to the opaque window substrate, black in
+     * the dark theme, so the glass refracted black: a dark veil even at 0% tint. Record the
+     * continuity layer whenever it is laid out; otherwise the native view, as before.</p>
+     */
     private static List<View> wallpaperOf(Screen screen) {
+        WallpaperUnderlay band = screen.band;
         View wallpaper = screen.wallpaper.get();
+        if (band != null && wallpaper != null && band.isAttachedToWindow()
+                && band.getWidth() > 0 && band.getHeight() > 0) {
+            return Collections.singletonList(band);
+        }
         return wallpaper == null ? Collections.emptyList() : Collections.singletonList(wallpaper);
     }
 

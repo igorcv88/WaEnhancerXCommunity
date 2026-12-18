@@ -16,6 +16,7 @@ Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no
   - Header: Back circle, contact capsule and actions capsule, using translations and clips only. The fallback restores them.
   - Composer: a text capsule plus attach and camera circles, in the typing state only.
   - FMX, search, recorder and reply keep the single capsule.
+- **Dark veil fix (device report, same day).** At 0% tint the header and composer glass looked dark. The capture recorded only WhatsApp's `conversation_background` view, which does not cover the floated header, so the black window substrate filled the rest and was refracted. The panes now record the full-window continuity layer (`screen.band`, the same projected wallpaper the screen shows) once it is laid out, and fall back to the native view otherwise. NOT_TESTED on device. If a veil remains with the header glass off (composer only), the composer still uses the native view.
 - **Limitations.** Long names are clipped at the capsule edge, not re-ellipsized. Clear values are uncalibrated. Six panes may stress `LiveBudget` on slower GPUs. AGENTS.md asks for non-draft PRs, but this handoff asked for a draft.
 - **Next steps.** Run the five physical checks in the doc on 2.26.46.82. Calibrate Clear against iOS 26. Decide whether segmentation should move native views rather than translate them.
 
