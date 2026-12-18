@@ -4,7 +4,7 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 
 ## Liquid Glass material layers and segmented chat chrome (2026-12-18)
 
-Branch `feat/conversation-clear-glass-controls` (draft PR, preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
+Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
 
 - **P0 (capture fidelity).** Static analysis found no path that makes glass bubbles native inside the header or composer capture. Rows re-record on their own canvas and the capture replays their nodes. No guard was changed, and the PR #180 fix was kept. Device proof uses the `WAEXPaneRaw`/`WAEXPaneBlur` log tags and the `Native.CAPTURE` counters, all NOT_TESTED.
 - **P1 (material layers).** There is a global layer and one layer per role for 12 parameters, under `liquid_glass_material_<layer>_<param>`.
