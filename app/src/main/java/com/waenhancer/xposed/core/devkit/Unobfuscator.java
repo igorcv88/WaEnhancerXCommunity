@@ -74,14 +74,13 @@ public class Unobfuscator {
 
     public static final HashMap<String, Class<?>> cacheClasses = new HashMap<>();
 
-    static {
+    public static void loadLibrary(Context context) {
         try {
             System.loadLibrary("dexkit");
+            return;
         } catch (UnsatisfiedLinkError ignored) {
+            // The injected process may need the installed module's native library directory.
         }
-    }
-
-    public static void loadLibrary(Context context) {
         try {
             var libraryPath = context.getPackageManager().getApplicationInfo(com.waenhancer.BuildConfig.APPLICATION_ID, 0).nativeLibraryDir;
             var file = new java.io.File(libraryPath, "libdexkit.so");
@@ -93,13 +92,26 @@ public class Unobfuscator {
         }
     }
 
-    public static boolean initWithPath(String path) {
+    public static synchronized boolean initWithPath(String path, ClassLoader hostLoader) {
+        if (dexkit != null) return true;
+        if (path == null || path.isEmpty()) return false;
         try {
-            dexkit = DexKitBridge.create(path);
-        } catch (Exception e) {
+            // A running process can outlive the APK path after a package replacement.
+            if (new java.io.File(path).exists()) {
+                try {
+                    dexkit = DexKitBridge.create(path);
+                    return dexkit != null;
+                } catch (RuntimeException failure) {
+                    if (new java.io.File(path).exists()) return false;
+                }
+            }
+            if (hostLoader == null) return false;
+            dexkit = DexKitBridge.create(hostLoader, true);
+            return dexkit != null;
+        } catch (Exception | LinkageError failure) {
+            XposedBridge.log("[WAEX] DexKit startup failed: " + failure.getClass().getSimpleName());
             return false;
         }
-        return true;
     }
 
     public static DexKitBridge getDexKit() {
@@ -803,30 +815,24 @@ public class Unobfuscator {
                 ));
             }
 
-            if (resultList.isEmpty()) {
-                // If completely empty, try finding any static method returning String invoking setTimeInMillis
-                resultList = dexkit.findMethod(FindMethod.create().matcher(MethodMatcher.create()
-                        .addInvoke(DexSignUtil.getMethodDescriptor(setTimeInMillis))
-                        .modifiers(Modifier.STATIC)
-                        .returnType(String.class)
-                ));
-            }
-
-            if (resultList.isEmpty()) {
-                throw new Exception("TimeToSeconds method not found");
-            }
-
-            // Heuristic: If we have candidates, let's filter for ones that take (Context, long) or similar
-            // i.e. 2 parameters where the second is long.
-            for (var res : resultList) {
-                var method = res.getMethodInstance(classLoader);
-                if (method.getParameterCount() == 2 && method.getParameterTypes()[1] == long.class) {
-                    return method;
+            // Keep the legacy long contract when unique. Never install a random static method.
+            if (resultList.size() == 1) return resultList.get(0).getMethodInstance(classLoader);
+            var helpers = dexkit.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .usingNumbers(223, 224).modifiers(Modifier.STATIC).returnType(int.class)
+                    .paramTypes(java.util.Locale.class, boolean.class)));
+            var candidates = new java.util.HashSet<Method>();
+            if (helpers.size() == 1) {
+                for (var caller : helpers.get(0).getCallers()) {
+                    var types = caller.getParamTypeNames();
+                    if (caller.isMethod() && Modifier.isStatic(caller.getModifiers())
+                            && "java.lang.String".equals(caller.getReturnTypeName())
+                            && types.size() == 2 && Calendar.class.getName().equals(types.get(1))) {
+                        candidates.add(caller.getMethodInstance(classLoader));
+                    }
                 }
             }
-
-            // Otherwise return the first static candidate
-            return resultList.get(0).getMethodInstance(classLoader);
+            if (candidates.size() != 1) throw new NoSuchMethodException("No unique time formatter");
+            return candidates.iterator().next();
         });
     }
 
@@ -2078,59 +2084,51 @@ public class Unobfuscator {
 
     public synchronized static Method loadMessageEditMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var method = findFirstMethodUsingStrings(loader, StringMatchType.Contains,
-                    "MessageEditInfoStore/insertEditInfo/missing");
-            if (method == null)
-                throw new RuntimeException("MessageEdit method not found");
-            return method;
+            var writers = dexkit.findMethod(FindMethod.create().matcher(MethodMatcher.create()
+                    .addUsingString("MessageEditInfoStore/insertEditInfo/missing", StringMatchType.Contains)));
+            if (writers.size() != 1) throw new NoSuchMethodException("No unique edit writer");
+            return writers.get(0).getMethodInstance(loader);
+        });
+    }
+
+    public synchronized static Field loadMessageEditTimestampField(ClassLoader loader) throws Exception {
+        return UnobfuscatorCache.getInstance().getField(loader, () -> {
+            var owner = loadCallerMessageEditMethod(loader).getReturnType();
+            var writer = loadMessageEditMethod(loader);
+            var data = dexkit.getMethodData(writer);
+            if (data == null) throw new NoSuchFieldException("Missing edit method metadata");
+            var references = new java.util.ArrayList<Field>();
+            for (var use : data.getUsingFields()) {
+                var field = use.getField();
+                if (owner.getName().equals(field.getClassName())) {
+                    references.add(field.getFieldInstance(loader));
+                }
+            }
+            var app = Utils.getApplication();
+            if (app != null && "com.whatsapp".equals(app.getPackageName())
+                    && ConsumerDexProfile.verifiedEdit(app.getApplicationInfo().sourceDir, writer, owner)) {
+                return EditTimestampField.verifiedPair(owner, references);
+            }
+            return EditTimestampField.unique(owner, references);
         });
     }
 
     public synchronized static Method loadCallerMessageEditMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var methodData1 = dexkit.getMethodData(loadMessageEditMethod(loader));
-            var FMessage = loadFMessageClass(loader);
-            var invokes = methodData1.getInvokes();
-            for (var methodData : invokes) {
-                if (methodData.isConstructor())
-                    continue;
-                var method = methodData.getMethodInstance(loader);
-                if (Modifier.isStatic(method.getModifiers()) &&
-                        method.getParameterCount() == 1 && method.getParameterTypes()[0].equals(FMessage) &&
-                        !method.getReturnType().isPrimitive()) {
-                    return methodData.getMethodInstance(loader);
+            var writer = dexkit.getMethodData(loadMessageEditMethod(loader));
+            if (writer == null) throw new NoSuchMethodException("Missing edit writer metadata");
+            var message = loadFMessageClass(loader);
+            var candidates = new java.util.HashSet<Method>();
+            for (var call : writer.getInvokes()) {
+                if (!call.isMethod() || !Modifier.isStatic(call.getModifiers())
+                        || call.getParamCount() != 1 || !message.getName().equals(call.getParamTypeNames().get(0))) continue;
+                var method = call.getMethodInstance(loader);
+                if (method.getParameterTypes()[0] == message && !method.getReturnType().isPrimitive()) {
+                    candidates.add(method);
                 }
             }
-            throw new RuntimeException("CallerMessageEdit method not found");
-        });
-    }
-
-    public synchronized static Method loadGetEditMessageMethod(ClassLoader loader) throws Exception {
-        return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
-            var method = findFirstMethodUsingStrings(loader, StringMatchType.Contains,
-                    "MessageEditInfoStore/insertEditInfo/missing");
-            if (method == null)
-                throw new RuntimeException("GetEditMessage method not found");
-            var methodData = dexkit.getMethodData(DexSignUtil.getMethodDescriptor(method));
-            if (methodData == null)
-                throw new RuntimeException("GetEditMessage method not found");
-            var invokes = methodData.getInvokes();
-            for (var invoke : invokes) {
-                // pre 21.xx method
-                if (invoke.getParamTypes().isEmpty()
-                        && Objects.equals(invoke.getDeclaredClass(), methodData.getParamTypes().get(0))) {
-                    return invoke.getMethodInstance(loader);
-                }
-
-                // 21.xx+ method (static)
-                // 25.xx+ added additional type check
-                if (Modifier.isStatic(invoke.getMethodInstance(loader).getModifiers())
-                        && Objects.equals(invoke.getParamTypes().get(0), methodData.getParamTypes().get(0))
-                        && !Objects.equals(invoke.getParamTypes().get(0), invoke.getDeclaredClass())) {
-                    return invoke.getMethodInstance(loader);
-                }
-            }
-            throw new RuntimeException("GetEditMessage method not found");
+            if (candidates.size() != 1) throw new NoSuchMethodException("No unique edit info getter");
+            return candidates.iterator().next();
         });
     }
 
@@ -2207,14 +2205,19 @@ public class Unobfuscator {
     public synchronized static Method loadGetViewConversationMethod(ClassLoader loader) throws Exception {
         return UnobfuscatorCache.getInstance().getMethod(loader, () -> {
             var clazz = XposedHelpers.findClass("com.whatsapp.conversationslist.ConversationsFragment", loader);
-            var method = Arrays.stream(clazz.getDeclaredMethods()).filter(m -> m.getParameterCount() == 3
-                            && m.getReturnType().equals(View.class)
-                            // Dev4Mod b84f5f6: WhatsApp 2.26.41 reordered the parameters.
-                            && Arrays.asList(m.getParameterTypes()).contains(LayoutInflater.class))
-                    .findFirst().orElse(null);
-            if (method == null)
-                throw new RuntimeException("GetViewConversation method not found");
-            return method;
+            for (Class<?> level = clazz; level != null && level.getName().contains("ConversationsFragment");
+                 level = level.getSuperclass()) {
+                Method selected = null;
+                for (var candidate : level.getDeclaredMethods()) {
+                    if (candidate.getParameterCount() != 3 || candidate.getReturnType() != View.class
+                            || Modifier.isStatic(candidate.getModifiers()) || Modifier.isAbstract(candidate.getModifiers())
+                            || !Arrays.asList(candidate.getParameterTypes()).contains(LayoutInflater.class)) continue;
+                    if (selected != null) throw new NoSuchMethodException("Ambiguous conversation view factory");
+                    selected = candidate;
+                }
+                if (selected != null) return selected;
+            }
+            throw new NoSuchMethodException("Conversation view factory missing");
         });
     }
 
@@ -3875,63 +3878,28 @@ public class Unobfuscator {
 
     public static Field loadWaContactGetWaNameField(ClassLoader classLoader) throws Exception {
         return UnobfuscatorCache.getInstance().getField(classLoader, () -> {
-            var waContact = loadWaContactClass(classLoader).getName();
-
-            // Strategy 1: Iterate over all methods matching the string
+            var contact = loadWaContactClass(classLoader);
+            Class<?> data = null;
             try {
-                var methods = dexkit.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().addUsingString("ContactManagerDatabase/updateContactWAName")));
-                if (!methods.isEmpty()) {
-                    for (var methodData : methods) {
-                        var usingFields = methodData.getUsingFields();
-                        for (var usingField : usingFields) {
-                            var field = usingField.getField();
-                            if (field.getClassName().equals(waContact)
-                                    && field.getType().getName().equals(String.class.getName())) {
-                                return field.getFieldInstance(classLoader);
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] updateContactWAName method search error: " + t.getMessage());
+                data = loadWaContactData(classLoader);
+            } catch (Exception noNestedData) {
+                // Direct contact layouts do not require a second owner.
             }
-
-            // Strategy 2: Fallback to searching ContactManagerDatabase/updateGroupInfo for any String fields of WaContact
-            try {
-                var methods = dexkit.findMethod(FindMethod.create().matcher(
-                        MethodMatcher.create().addUsingString("ContactManagerDatabase/updateGroupInfo")));
-                if (!methods.isEmpty()) {
-                    for (var methodData : methods) {
-                        var usingFields = methodData.getUsingFields();
-                        for (var usingField : usingFields) {
-                            var field = usingField.getField();
-                            if (field.getClassName().equals(waContact)
-                                    && field.getType().getName().equals(String.class.getName())) {
-                                return field.getFieldInstance(classLoader);
-                            }
-                        }
-                    }
+            var candidates = new java.util.HashSet<Field>();
+            var methods = dexkit.findMethod(FindMethod.create().matcher(
+                    MethodMatcher.create().addUsingString("ContactManagerDatabase/updateContactWAName")));
+            for (var method : methods) {
+                for (var use : method.getUsingFields()) {
+                    var field = use.getField();
+                    if (!String.class.getName().equals(field.getType().getName())) continue;
+                    if (!contact.getName().equals(field.getClassName())
+                            && (data == null || !data.getName().equals(field.getClassName()))) continue;
+                    var candidate = field.getFieldInstance(classLoader);
+                    if (!Modifier.isStatic(candidate.getModifiers())) candidates.add(candidate);
                 }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] updateGroupInfo field search error: " + t.getMessage());
             }
-
-            // Strategy 3: Dynamic reflection fallback on WaContact class
-            try {
-                var clazz = loadWaContactClass(classLoader);
-                for (var f : clazz.getDeclaredFields()) {
-                    if (f.getType() == String.class
-                            && !java.lang.reflect.Modifier.isStatic(f.getModifiers())
-                            && java.lang.reflect.Modifier.isPublic(f.getModifiers())) {
-                        return f;
-                    }
-                }
-            } catch (Throwable t) {
-                XposedBridge.log("[WAEX] WaContact class reflection search error for field: " + t.getMessage());
-            }
-
-            throw new NoSuchMethodException("WaContactGetWaName field not found after trying all search strategies");
+            if (candidates.size() != 1) throw new NoSuchFieldException("No unique contact name field");
+            return candidates.iterator().next();
         });
     }
 
@@ -4045,17 +4013,26 @@ public class Unobfuscator {
 
     public static Class<?>[] loadSharedPreferencesClasses(ClassLoader classLoader) throws Exception {
         return UnobfuscatorCache.getInstance().getClasses(classLoader, () -> {
-            var classesData = dexkit.findClass(
-                    FindClass.create().matcher(ClassMatcher.create().addInterface(SharedPreferences.class.getName())));
-            if (classesData.isEmpty())
-                return null;
-            // Dev4Mod f2551e7: abstract SharedPreferences bases and interfaces have no concrete
-            // getters to hook; including them made the whole wrapper installation throw.
-            return classesData.stream()
-                    .filter(classData -> !Modifier.isAbstract(classData.getModifiers()) && !Modifier.isInterface(classData.getModifiers()))
-                    .map(classData -> convertRealClass(classData, classLoader))
-                    .filter(Objects::nonNull)
-                    .toArray(Class[]::new);
+            var pending = new java.util.ArrayDeque<ClassData>();
+            pending.addAll(dexkit.findClass(FindClass.create().matcher(
+                    ClassMatcher.create().addInterface(SharedPreferences.class.getName()))));
+            var visited = new java.util.HashSet<String>();
+            var concrete = new java.util.ArrayList<Class<?>>();
+            while (!pending.isEmpty()) {
+                var data = pending.removeFirst();
+                if (!visited.add(data.getName())) continue;
+                int flags = data.getModifiers();
+                if (!Modifier.isInterface(flags) && !Modifier.isAbstract(flags)) {
+                    var type = convertRealClass(data, classLoader);
+                    if (type != null && SharedPreferences.class.isAssignableFrom(type)) concrete.add(type);
+                }
+                if (Modifier.isFinal(flags)) continue;
+                var child = ClassMatcher.create();
+                if (Modifier.isInterface(flags)) child.addInterface(data.getName());
+                else child.superClass(data.getName());
+                pending.addAll(dexkit.findClass(FindClass.create().matcher(child)));
+            }
+            return concrete.isEmpty() ? null : concrete.toArray(new Class<?>[0]);
         });
     }
 

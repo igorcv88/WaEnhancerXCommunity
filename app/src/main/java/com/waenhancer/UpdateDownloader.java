@@ -138,20 +138,22 @@ public class UpdateDownloader {
         activity.startActivity(intent);
     }
 
-    public static void installApkWithRoot(Context context, File apkFile) {
+    private static void installApkWithRoot(Context context, File apkFile) {
         Activity activity = getActivity(context);
         if (activity == null) return;
 
+        int user = UpdateUserScope.resolve(activity.getApplicationInfo().uid, android.os.Process.myUid());
+        if (user < 0) {
+            Toast.makeText(activity, "Update cancelled: application and process identities differ.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         new Thread(() -> {
             String apkPath = apkFile.getAbsolutePath();
-            String tmpPath = "/data/local/tmp/wa_update.apk";
-            
-            // Clean up old file first
-            com.waenhancer.utils.RootUtils.runRootCommand("rm -f " + tmpPath);
-
-            // Copy to /data/local/tmp using cat to bypass SELinux read restrictions on /data/data
-            String copyCmd = "cat \"" + apkPath + "\" > " + tmpPath + " && chmod 666 " + tmpPath;
-            com.waenhancer.utils.RootUtils.runRootCommand(copyCmd);
+            String tmpPath = "/data/local/tmp/wa_update_" + java.util.UUID.randomUUID() + ".apk";
+            String copyCmd = "umask 077 && cat " + UpdateUserScope.quote(apkPath)
+                    + " > " + tmpPath + " && chmod 644 " + tmpPath + " && echo staged";
+            String staged = com.waenhancer.utils.RootUtils.runRootCommand(copyCmd);
 
             // Validate that file exists and is not empty
             String sizeResult = com.waenhancer.utils.RootUtils.runRootCommand("wc -c < " + tmpPath);
@@ -164,15 +166,15 @@ public class UpdateDownloader {
 
             boolean successVal = false;
             String resultVal = "";
-            if (bytes > 1000) {
+            if ("staged".equals(staged) && bytes > 1000 && bytes == apkFile.length()) {
                 // -r: replace existing application
-                // --user 0: install for owner
+                // Restrict the update to the calling profile.
                 // -d is deliberately absent: allowing a version-code downgrade by default let a
                 // stale or crafted APK silently replace a newer install. A downgrade is an
                 // explicit user action, not something the updater does on its own.
-                String cmd = "pm install -r --user 0 " + tmpPath;
+                String cmd = "pm install -r --user " + user + " " + tmpPath;
                 resultVal = com.waenhancer.utils.RootUtils.runRootCommand(cmd);
-                successVal = resultVal != null && (resultVal.toLowerCase().contains("success") || resultVal.toLowerCase().contains("pkg:"));
+                successVal = resultVal != null && "Success".equalsIgnoreCase(resultVal.trim());
             } else {
                 resultVal = "Failed to copy APK file to /data/local/tmp. Check root permissions.";
             }

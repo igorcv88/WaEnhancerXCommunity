@@ -22,6 +22,16 @@ public class DndMode extends Feature {
         var dndMethod = Unobfuscator.loadDndModeMethod(classLoader);
         /* Log removed */
         XposedBridge.hookMethod(dndMethod, XC_MethodReplacement.DO_NOTHING);
+        // Optional second ingress. A missing or different DEX must leave the ordinary DND hook intact.
+        try {
+            var app = com.waenhancer.xposed.utils.Utils.getApplication();
+            if (app == null || !"com.whatsapp".equals(app.getPackageName())) return;
+            var push = com.waenhancer.xposed.core.devkit.ConsumerDexProfile.incomingCallPush(
+                    app.getApplicationInfo().sourceDir, classLoader);
+            if (push != null) XposedBridge.hookMethod(push, XC_MethodReplacement.DO_NOTHING);
+        } catch (Exception | LinkageError unavailable) {
+            diagnosticDegraded();
+        }
     }
 
     @NonNull

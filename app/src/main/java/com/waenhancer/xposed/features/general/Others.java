@@ -925,14 +925,14 @@ public class Others extends Feature {
     }
 
     private void disableSensorProximity() throws Exception {
-        XposedBridge.hookAllMethods(PowerManager.class, "newWakeLock", new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                if (param.args[0].equals(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
-                    param.setResult(null);
-                }
-            }
-        });
+        // Keep a real WakeLock so the host can still acquire and release it normally.
+        XposedHelpers.findAndHookMethod(PowerManager.class, "newWakeLock", int.class, String.class,
+                new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        param.args[0] = ProximityLockPolicy.withoutScreenOff((int) param.args[0]);
+                    }
+                });
     }
 
     private void callInfo() throws Exception {
@@ -1030,20 +1030,25 @@ public class Others extends Feature {
 
         var emoji = prefs.getString("doubletap2like_emoji", "👍");
 
-        var conversationRowClass = Unobfuscator.loadConversationRowClass(classLoader);
-
         ConversationItemListener.conversationListeners.add(new ConversationItemListener.OnConversationItemListener() {
             @Override
             public void onItemBind(FMessageWpp fMessage, ViewGroup viewGroup) {
+                var boundAdapter = new java.lang.ref.WeakReference<>(ConversationItemListener.getAdapter());
                 var doubleTapListener = new View.OnTouchListener() {
                     private long lastTapTime = 0;
                     private final long DOUBLE_TAP_TIMEOUT = 300;
 
                     @Override
                     public boolean onTouch(View v, MotionEvent event) {
-                        if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                            long currentTime = System.currentTimeMillis();
-                            if (currentTime - lastTapTime <= DOUBLE_TAP_TIMEOUT) {
+                        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL
+                                || boundAdapter.get() == null || boundAdapter.get() != ConversationItemListener.getAdapter()
+                                || XposedHelpers.getAdditionalInstanceField(v, "fMessage") != fMessage) {
+                            lastTapTime = 0;
+                            return false;
+                        }
+                        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                            long currentTime = event.getEventTime();
+                            if (lastTapTime > 0 && currentTime > lastTapTime && currentTime - lastTapTime <= DOUBLE_TAP_TIMEOUT) {
                                 lastTapTime = 0;
                                 handleDoubleTap(viewGroup, fMessage);
                                 return true;

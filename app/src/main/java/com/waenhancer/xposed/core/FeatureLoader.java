@@ -252,9 +252,7 @@ public class FeatureLoader {
                             extras.putString("key", "active_xposed_api_version");
                             extras.putString("type", "int");
                             extras.putInt("value", apiVersion);
-                            mApp.getContentResolver().call(
-                                    android.net.Uri.parse("content://" + com.waenhancer.BuildConfig.APPLICATION_ID + ".hookprovider"),
-                                    "put_preference", null, extras);
+                            com.waenhancer.xposed.bridge.client.HookProviderIpc.call(mApp, "put_preference", extras);
                         } catch (Throwable t) {
                             de.robv.android.xposed.XposedBridge.log("[WAEX] Failed to save active Xposed API version: " + t.toString());
                         }
@@ -265,9 +263,7 @@ public class FeatureLoader {
                                 String stacktrace = android.util.Log.getStackTraceString(throwable);
                                 android.os.Bundle extras = new android.os.Bundle();
                                 extras.putString("stacktrace", stacktrace);
-                                mApp.getContentResolver().call(
-                                        android.net.Uri.parse("content://" + com.waenhancer.BuildConfig.APPLICATION_ID + ".hookprovider"),
-                                        "record_crash", null, extras);
+                                com.waenhancer.xposed.bridge.client.HookProviderIpc.call(mApp, "record_crash", extras);
                             } catch (Exception ignored) {}
                             if (defaultHandler != null) {
                                 defaultHandler.uncaughtException(thread, throwable);
@@ -512,7 +508,7 @@ public class FeatureLoader {
             var timemillis = System.currentTimeMillis();
             
             Unobfuscator.loadLibrary(mApp);
-            if (!Unobfuscator.initWithPath(sourceDir)) {
+            if (!Unobfuscator.initWithPath(sourceDir, loader)) {
                 ;
                 return;
             }

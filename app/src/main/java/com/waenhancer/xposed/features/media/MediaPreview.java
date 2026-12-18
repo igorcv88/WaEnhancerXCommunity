@@ -29,7 +29,6 @@ import com.waenhancer.xposed.utils.Utils;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.concurrent.ExecutorService;
@@ -190,7 +189,7 @@ public class MediaPreview extends Feature {
         if (url == null || mimeType == null) return;
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
-        AtomicBoolean dismissed = new AtomicBoolean();
+        PreviewCancellation dismissed = new PreviewCancellation();
         File output;
         try {
             output = File.createTempFile("mediapreview-", mimeType.startsWith("image") ? ".jpg" : ".mp4",
@@ -213,7 +212,7 @@ public class MediaPreview extends Feature {
                         Utils.getApplication(), R.string.loading)), "text/html", "UTF-8", null);
         AlertDialog previewDialog = new AlertDialog.Builder(context).setView(webView).create();
         previewDialog.setOnDismissListener(ignored -> {
-            dismissed.set(true);
+            dismissed.close();
             executor.shutdownNow();
             output.delete();
             webView.stopLoading();
@@ -225,7 +224,7 @@ public class MediaPreview extends Feature {
             executor.execute(() -> decodeMedia(requestUrl, mediaKey, mimeType,
                     executor, webView, previewDialog, output, dismissed, isNewsletter));
         } catch (Exception failure) {
-            dismissed.set(true);
+            dismissed.close();
             executor.shutdownNow();
             output.delete();
             if (previewDialog.isShowing()) previewDialog.dismiss();
@@ -237,14 +236,16 @@ public class MediaPreview extends Feature {
     /** Stream the download to disk; each preview owns its files, worker, and dialog. */
     private void decodeMedia(String url, String mediaKey, String mimeType, ExecutorService executor,
                              WebView webView, AlertDialog previewDialog, File output,
-                             AtomicBoolean dismissed, boolean isNewsletter) {
+                             PreviewCancellation dismissed, boolean isNewsletter) {
         File encrypted = null;
         try {
             encrypted = File.createTempFile("mediapreview-", ".enc", output.getParentFile());
-            try (okhttp3.Response response = new OkHttpClient.Builder()
+            var call = new OkHttpClient.Builder()
                     .addInterceptor(chain -> chain.proceed(chain.request().newBuilder()
                             .addHeader("User-Agent", "Chrome/117.0.5938.150").build()))
-                    .build().newCall(new Request.Builder().url(url).build()).execute()) {
+                    .build().newCall(new Request.Builder().url(url).build());
+            if (!dismissed.register(call::cancel)) return;
+            try (okhttp3.Response response = call.execute()) {
                 if (!response.isSuccessful() || response.body() == null)
                     throw new IOException("Media download failed: HTTP " + response.code());
                 try (java.io.InputStream input = response.body().byteStream();
@@ -252,30 +253,34 @@ public class MediaPreview extends Feature {
                     byte[] buffer = new byte[8192];
                     int count;
                     while ((count = input.read(buffer)) != -1) {
-                        if (dismissed.get() || Thread.currentThread().isInterrupted()) return;
+                        if (dismissed.isClosed() || Thread.currentThread().isInterrupted()) return;
                         download.write(buffer, 0, count);
                     }
                 }
+            } finally {
+                dismissed.finished();
             }
-            if (dismissed.get()) return;
+            if (dismissed.isClosed()) return;
             if (isNewsletter) {
                 java.nio.file.Files.copy(encrypted.toPath(), output.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } else {
                 decryptMediaFile(encrypted, output, mediaKey, mimeType);
             }
+            if (dismissed.isClosed()) return;
             if (output.length() == 0) throw new IOException("Empty media file");
-            webView.post(() -> {
-                if (dismissed.get() || !previewDialog.isShowing()) return;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (dismissed.isClosed() || !previewDialog.isShowing()) return;
                 String fileUrl = "file://" + output.getAbsolutePath();
                 webView.loadDataWithBaseURL(null,
                         (mimeType.startsWith("image") ? HTML_IMAGE : HTML_VIDEO).replace("$url", fileUrl),
                         "text/html", "UTF-8", null);
             });
         } catch (Throwable failure) {
-            logDebug(failure);
-            webView.post(() -> {
-                if (dismissed.get()) return;
+            if (dismissed.isClosed()) return;
+            diagnosticDegraded();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (dismissed.isClosed()) return;
                 Utils.showToast("Media preview failed", Toast.LENGTH_LONG);
                 if (previewDialog.isShowing()) {
                     try { previewDialog.dismiss(); } catch (IllegalArgumentException ignored) {}
@@ -283,7 +288,7 @@ public class MediaPreview extends Feature {
             });
         } finally {
             if (encrypted != null) encrypted.delete();
-            if (dismissed.get()) output.delete();
+            if (dismissed.isClosed()) output.delete();
             executor.shutdown();
         }
     }

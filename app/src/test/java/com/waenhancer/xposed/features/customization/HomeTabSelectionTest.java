@@ -10,6 +10,13 @@ import java.util.List;
 import org.junit.Test;
 
 public class HomeTabSelectionTest {
+    @Test public void explicitUpdatesSelectionSurvivesMalformedEntries() {
+        var entries = new java.util.LinkedHashSet<>(Arrays.asList("300", null, "bad", "-1", "0300"));
+        assertEquals(Arrays.asList(300, 1000, 1100), HomeTabSelection.hiddenTabs(entries, true));
+        assertEquals(Arrays.asList(300), HomeTabSelection.hiddenTabs(entries, false));
+        assertTrue(HomeTabSelection.hiddenTabs(null, false).isEmpty());
+    }
+
     private static final List<Integer> MENU_BEFORE_GROUPS = Arrays.asList(200, 300, 400, 600);
     private static final List<Integer> WITH_GROUPS = Arrays.asList(200, 500, 300, 400, 600);
 

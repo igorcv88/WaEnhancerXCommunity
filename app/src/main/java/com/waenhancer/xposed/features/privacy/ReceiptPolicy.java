@@ -4,6 +4,11 @@ package com.waenhancer.xposed.features.privacy;
 public final class ReceiptPolicy {
     private ReceiptPolicy() {}
 
+    /** FMessageWpp reports -1 when the media field cannot be read. */
+    public static boolean suppressUnknownPlayed(int type, boolean audio, boolean once, boolean ghost) {
+        return type == -1 && (audio || once || ghost);
+    }
+
     public static boolean suppressDispatch(boolean hideDelivered, boolean explicitlyViewed) {
         return hideDelivered && !explicitlyViewed;
     }

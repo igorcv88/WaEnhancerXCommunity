@@ -10,6 +10,23 @@ public final class HomeTabSelection {
 
     private HomeTabSelection() { }
 
+    static List<Integer> hiddenTabs(java.util.Set<String> selected, boolean hideAssistant) {
+        List<Integer> result = new ArrayList<>();
+        if (selected != null) {
+            for (String raw : selected) {
+                try {
+                    int id = Integer.parseInt(raw);
+                    if (id > 0 && !result.contains(id)) result.add(id);
+                } catch (NumberFormatException ignored) {
+                    // A malformed imported entry must not disable other valid selections.
+                }
+            }
+        }
+        if (hideAssistant && !result.contains(1000)) result.add(1000);
+        if (result.contains(1000) && !result.contains(1100)) result.add(1100);
+        return result;
+    }
+
     /**
      * Only a list matching the pager's current adapter count may identify positions.
      * When Groups is enabled, the separate-groups producer owns the latest tab order;

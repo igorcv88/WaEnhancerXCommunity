@@ -142,17 +142,20 @@ public class ConversationItemListener extends Feature {
         hooked = XposedBridge.hookMethod(method, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (conversationListeners.isEmpty() || param.thisObject != mAdapter) return;
-                if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Number)) return;
-                int position = ((Number) param.args[0]).intValue();
-                if (position < 0 || position >= mAdapter.getCount()) return;
+                var adapter = mAdapter;
+                if (param.thisObject != adapter || adapter == null) return;
                 Object result = param.getResult();
                 if (!(result instanceof ViewGroup)) {
                     STAGES.hit("row_not_viewgroup");
                     return;
                 }
                 ViewGroup viewGroup = (ViewGroup) result;
-                Object fMessageObj = mAdapter.getItem(position);
+                XposedHelpers.removeAdditionalInstanceField(viewGroup, "fMessage");
+                if (conversationListeners.isEmpty() || param.args == null || param.args.length == 0
+                        || !(param.args[0] instanceof Number)) return;
+                int position = ((Number) param.args[0]).intValue();
+                if (position < 0 || position >= adapter.getCount()) return;
+                Object fMessageObj = adapter.getItem(position);
                 if (fMessageObj == null || FMessageWpp.TYPE == null || !FMessageWpp.TYPE.isInstance(fMessageObj)) {
                     STAGES.hit("item_not_fmessage");
                     return;
@@ -189,7 +192,7 @@ public class ConversationItemListener extends Feature {
     private static void logListenerFailureOnce(OnConversationItemListener listener, Throwable t) {
         if (failedListeners.add(listener.getClass().getName())) {
             XposedBridge.log("[WAEX] Conversation item listener failed open: "
-                    + listener.getClass().getName() + ": " + t);
+                    + listener.getClass().getName() + ": " + t.getClass().getSimpleName());
         }
     }
 

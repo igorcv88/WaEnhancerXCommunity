@@ -52,9 +52,7 @@ public class MediaQuality extends Feature {
         var maxSize = Math.max((int) prefs.getFloat("video_limit_size", 60), 90);
         var realResolution = prefs.getBoolean("video_real_resolution", false);
 
-        // Disable manual calculation ProcessMediaQuality
         hostPropsOrDegraded();
-        Others.propsBoolean.put(14447, false);
 
         // Enable Media Quality selection for Stories with dual fallback
         enableMediaQualityForStories();
@@ -64,6 +62,12 @@ public class MediaQuality extends Feature {
         if (videoQuality) {
             HookTransaction video = new HookTransaction();
             try {
+                // Only replace native quality calculation while our video hooks own it.
+                var previousCalculation = Others.propsBoolean.put(14447, false);
+                video.onRollback(() -> {
+                    if (previousCalculation == null) Others.propsBoolean.remove(14447, false);
+                    else Others.propsBoolean.replace(14447, false, previousCalculation);
+                });
                 Others.propsBoolean.put(5549, true);
                 video.onRollback(() -> Others.propsBoolean.remove(5549));
 

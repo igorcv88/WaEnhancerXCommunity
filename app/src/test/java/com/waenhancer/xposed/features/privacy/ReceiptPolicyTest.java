@@ -4,6 +4,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReceiptPolicyTest {
+    @Test public void unknownPlayedRequiresAnActivePrivacyOption() {
+        for (int flags = 0; flags < 8; flags++) {
+            boolean audio = (flags & 1) != 0;
+            boolean once = (flags & 2) != 0;
+            boolean ghost = (flags & 4) != 0;
+            assertEquals(flags != 0, ReceiptPolicy.suppressUnknownPlayed(-1, audio, once, ghost));
+            for (int type : new int[]{0, 2, 42, 43, 82}) {
+                assertFalse(ReceiptPolicy.suppressUnknownPlayed(type, audio, once, ghost));
+            }
+        }
+    }
+
     @Test public void hideDeliveredBlocksBeforeReply() {
         assertTrue(ReceiptPolicy.suppressDispatch(true, false));
         assertTrue(ReceiptPolicy.suppressIncomingReceipt(true, false));
