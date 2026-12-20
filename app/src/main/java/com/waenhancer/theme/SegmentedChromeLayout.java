@@ -89,6 +89,8 @@ public final class SegmentedChromeLayout {
         public final int[] text;
         public final int[][] circles;
 
+        private int endCorrection;
+
         Composer(int[] text, int[][] circles) { this.text = text; this.circles = circles; }
     }
 
@@ -112,18 +114,33 @@ public final class SegmentedChromeLayout {
             if (cx <= p[0] || cx >= p[2] || cy <= p[1] || cy >= p[3]) return null;
         }
         int diameter = Math.min(p[3] - p[1], Math.round(SEGMENT_DP * density));
-        // Neighbouring circles keep the gap between them.
         int[] centres = new int[buttons.length];
-        for (int i = 0; i < b.length; i++) centres[i] = b[i] == null ? Integer.MIN_VALUE : (b[i][0] + b[i][2]) / 2;
         for (int i = 0; i < b.length; i++) {
-            if (b[i] == null) continue;
-            for (int j = i + 1; j < b.length; j++) {
-                if (b[j] == null) continue;
-                diameter = Math.min(diameter, Math.abs(centres[i] - centres[j]) - gap);
-            }
+            if (b[i] != null) centres[i] = (b[i][0] + b[i][2]) / 2;
+        }
+        // Share the missing gutter between the two decorations. Keep native hit targets intact.
+        if (b.length == 2 && b[0] != null && b[1] != null) {
+            int spacing = centres[1] - centres[0];
+            if (spacing < diameter / 2) return null;
+            int extra = Math.max(0, diameter + gap - spacing);
+            int rightShift = Math.min(extra / 2, Math.max(0, p[2] - centres[1] - diameter / 2));
+            centres[1] += rightShift;
+            centres[0] -= extra - rightShift;
         }
         if (diameter < Math.round(MIN_SEGMENT_DP * density)) return null;
         int cy = (p[1] + p[3]) / 2;
+        // Preserve taller multiline fields and align the controls with their native row.
+        int top = p[1], bottom = p[3];
+        if (bottom - top <= Math.round(60f * density)) {
+            top = cy - diameter / 2;
+            bottom = top + diameter;
+        } else {
+            for (int[] button : b) if (button != null) {
+                cy = Math.max(top + diameter / 2, Math.min(bottom - diameter / 2,
+                        (button[1] + button[3]) / 2));
+                break;
+            }
+        }
         int[][] circles = new int[buttons.length][];
         int firstLeft = Integer.MAX_VALUE;
         for (int i = 0; i < b.length; i++) {
@@ -132,13 +149,38 @@ public final class SegmentedChromeLayout {
             circles[i] = new int[]{left, cy - diameter / 2, left + diameter, cy - diameter / 2 + diameter};
             firstLeft = Math.min(firstLeft, left);
         }
-        int[] text = {p[0], p[1], firstLeft - gap, p[3]};
+        int[] text = {p[0], top, firstLeft - gap, bottom};
         if (text[2] - text[0] < 3 * diameter) return null;
         if (rtl) {
             text = mirror(text, width);
             for (int i = 0; i < circles.length; i++) circles[i] = mirror(circles[i], width);
         }
-        return new Composer(text, circles);
+        Composer result = new Composer(text, circles);
+        if (b.length == 2 && b[1] != null) {
+            int correction = (b[1][0] + b[1][2]) / 2 - centres[1];
+            result.endCorrection = rtl ? -correction : correction;
+        }
+        return result;
+    }
+
+    /** Move the text edge and clip together; the fading camera contracts in the remaining space. */
+    public static void followComposer(Composer c, float progress, boolean rtl) {
+        if (progress <= 0f || c.circles.length != 2) return;
+        int[] clip = c.circles[0], camera = c.circles[1];
+        if (clip == null || camera == null) return;
+        int shift = Math.round((camera[0] + c.endCorrection - clip[0]) * Math.min(1f, progress));
+        clip[0] += shift;
+        clip[2] += shift;
+        c.text[rtl ? 0 : 2] += shift;
+        int shrink = Math.abs(shift);
+        if (shrink >= camera[2] - camera[0]) {
+            c.circles[1] = null;
+            return;
+        }
+        if (rtl) camera[2] -= shrink;
+        else camera[0] += shrink;
+        camera[1] += shrink / 2;
+        camera[3] -= shrink - shrink / 2;
     }
 
     static int[] mirror(int[] r, int width) {

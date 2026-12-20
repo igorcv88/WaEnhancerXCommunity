@@ -2,6 +2,10 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Composer motion follow-up (2026-12-19)
+
+PR #192 on `feat/conversation-clear-glass-controls`. The supplied recording shows stationary glass during native icon motion and a diameter change after camera removal. Use 48dp decorations on ordinary rows, keep multiline height and track the clip and camera from pre-draw. The legacy animation clock is a fallback inferred from the video, pending device confirmation. Native hit targets and recorder are unchanged. Nine geometry methods passed in a standalone Java harness. Check CI and test typing, deleting, multiline, reply and recording with the preview before merging.
+
 ## Liquid Glass material layers and segmented chat chrome (2026-12-18)
 
 Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).

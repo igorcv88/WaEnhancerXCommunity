@@ -987,15 +987,38 @@ final class ConversationGlassPanes {
         GlassPane pane = screen.composer;
         if (pane == null) return;
         SegmentedChromeLayout.Composer split = null;
+        float cameraAlpha = 1f, attachAlpha = 1f;
         if (host.segmentedChrome() && !screen.transition.recording() && pane.getVisibility() == View.VISIBLE
                 && !screen.committedPane.isEmpty() && (quote == null || quote.getAlpha() <= 0f)) {
             View attach = findById(input, "input_attach_button");
             View camera = findById(input, "camera_btn");
             int[][] buttons = {shownRect(footer, attach), shownRect(footer, camera)};
             Rect p = screen.committedPane;
+            boolean rtl = footer.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            float progress = 0f;
+            if (buttons[0] != null) attachAlpha = relativeAlpha(attach, footer);
+            if (buttons[1] != null) cameraAlpha = relativeAlpha(camera, footer);
+            if (buttons[0] != null && buttons[1] != null) {
+                // Screen coordinates include property translation. Solve the resting slots
+                // first, then apply the motion once to both the edge and the decoration.
+                int dx = composerTranslation(attach, input);
+                int cameraDx = composerTranslation(camera, input);
+                buttons[0][0] -= dx;
+                buttons[0][2] -= dx;
+                buttons[1][0] -= cameraDx;
+                buttons[1][2] -= cameraDx;
+                int distance = (buttons[1][0] + buttons[1][2] - buttons[0][0] - buttons[0][2]) / 2;
+                if (distance != 0 && dx != 0) {
+                    progress = Math.max(0f, Math.min(1f, (float) dx / distance));
+                } else {
+                    progress = legacyComposerProgress(attach, camera, input, 1f - cameraAlpha);
+                }
+                cameraAlpha = Math.min(cameraAlpha, 1f - progress);
+            }
             split = SegmentedChromeLayout.composer(footer.getWidth(), new int[]{p.left, p.top, p.right, p.bottom},
                     buttons, Math.round(CHROME_GAP_DP * d), d,
-                    footer.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+                    rtl);
+            if (split != null) SegmentedChromeLayout.followComposer(split, progress, rtl);
         }
         if (split == null) {
             unsplitComposer(screen, d);
@@ -1022,6 +1045,7 @@ final class ConversationGlassPanes {
                 footer.addView(button, 0, new FrameLayout.LayoutParams(0, 0));
                 screen.composerButtons[i] = button;
             }
+            button.setAlpha(i == 0 ? attachAlpha : cameraAlpha);
             button.setSource(screen.listHost.get());
             button.setUnderlay(wallpaperOf(screen));
             button.setVisibility(View.VISIBLE);
@@ -1044,6 +1068,37 @@ final class ConversationGlassPanes {
             screen.composer.placeNow(p.left, p.top, p.right, p.bottom,
                     Math.min(p.height() / 2f, COMPOSE_MAX_RADIUS_DP * d));
         }
+    }
+
+    private static int composerTranslation(View child, View input) {
+        float dx = 0f;
+        for (View v = child; v != null && v != input; v = parentView(v)) dx += v.getTranslationX();
+        return Math.round(dx);
+    }
+
+    // Draw-time View animations do not change getLocationOnScreen(). Read their clock
+    // without calling getTransformation(), which could dispatch listeners or end them.
+    private static float legacyComposerProgress(View attach, View camera, View input, float fallback) {
+        android.view.animation.Animation motion = composerAnimation(attach, input);
+        if (motion == null) motion = composerAnimation(camera, input);
+        if (motion == null || motion.getDuration() <= 0) return fallback;
+        View editor = input.findFocus();
+        if (!(editor instanceof android.widget.EditText)) return fallback;
+        long start = motion.getStartTime();
+        long elapsed = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+                - start - motion.getStartOffset();
+        float t = start < 0 ? 0f : Math.min(1f, Math.max(0f, (float) elapsed / motion.getDuration()));
+        if (motion.getInterpolator() != null) t = motion.getInterpolator().getInterpolation(t);
+        t = Math.min(1f, Math.max(0f, t));
+        return ((android.widget.EditText) editor).length() == 0 ? 1f - t : t;
+    }
+
+    private static android.view.animation.Animation composerAnimation(View child, View input) {
+        for (View v = child; v != null && v != input; v = parentView(v)) {
+            android.view.animation.Animation a = v.getAnimation();
+            if (a != null && !a.hasEnded()) return a;
+        }
+        return null;
     }
 
     private static int[] shownRect(View base, View view) {

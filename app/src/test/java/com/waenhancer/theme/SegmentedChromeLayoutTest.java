@@ -106,4 +106,37 @@ public class SegmentedChromeLayoutTest {
         assertNull(SegmentedChromeLayout.composer(W, pill, new int[][]{send, null}, GAP, D, false));
         assertNull(SegmentedChromeLayout.composer(W, pill, new int[][]{null, null}, GAP, D, false));
     }
+
+    @Test
+    public void composerKeepsSizeAndFollowsClipBothWays() {
+        for (boolean rtl : new boolean[]{false, true}) {
+            int[] pill = {18, 12, 900, 180}, a = {594, 24, 738, 168}, b = {738, 24, 882, 168};
+            if (rtl) {
+                pill = SegmentedChromeLayout.mirror(pill, W);
+                a = SegmentedChromeLayout.mirror(a, W);
+                b = SegmentedChromeLayout.mirror(b, W);
+            }
+            for (float progress : new float[]{0f, .5f, 1f, .5f, 0f}) {
+                SegmentedChromeLayout.Composer c = SegmentedChromeLayout.composer(W, pill,
+                        new int[][]{a, b}, GAP, D, rtl);
+                int original = c.circles[0][0], target = b[0];
+                SegmentedChromeLayout.followComposer(c, progress, rtl);
+                int[] clip = c.circles[0];
+                assertEquals(144, c.text[3] - c.text[1]);
+                assertEquals(144, clip[2] - clip[0]);
+                assertEquals(original + Math.round((target - original) * progress), clip[0]);
+                assertEquals(GAP, rtl ? c.text[0] - clip[2] : clip[0] - c.text[2]);
+                if (progress == 1f) assertNull(c.circles[1]);
+            }
+        }
+    }
+
+    @Test
+    public void multilineKeepsHeightAndAlignsWithNativeRow() {
+        SegmentedChromeLayout.Composer c = SegmentedChromeLayout.composer(W,
+                new int[]{18, 12, 900, 300}, new int[][]{{738, 144, 882, 288}, null}, GAP, D, false);
+        assertEquals(288, c.text[3] - c.text[1]);
+        assertEquals(144, c.circles[0][1]);
+        assertEquals(144, c.circles[0][2] - c.circles[0][0]);
+    }
 }
