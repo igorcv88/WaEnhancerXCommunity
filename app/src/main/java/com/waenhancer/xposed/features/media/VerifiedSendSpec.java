@@ -84,13 +84,23 @@ final class VerifiedSendSpec {
         int limitMb = VideoSendPolicy.limitMb(budgetMib);
         var support = new AvcSupport();
 
-        class Applier {
-            boolean policed(Object s) throws IllegalAccessException {
-                return limit.getInt(s) == limitMb && keepsSource.getBoolean(s) && shortEdge.getInt(s) == 0;
-            }
+        var decisions = new VideoSendPolicy.Decisions();
+        var ownedParams = new VideoSendPolicy.Decisions();
+        var processing = new ThreadLocal<ArrayDeque<Boolean>>();
+        for (Method copy : spec.getDeclaredMethods()) {
+            if (!copy.getName().equals("A00") || copy.getReturnType() != spec
+                    || copy.getParameterCount() != 15 || copy.getParameterTypes()[1] != spec) continue;
+            tx.hook(copy, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!param.hasThrowable()) decisions.copy(param.args[1], param.getResult());
+                }
+            });
+        }
 
+        class Applier {
             void apply(String path, Object s, Object m, long ms) {
                 try {
+                    decisions.put(s, 0);
                     if (bitrate.getInt(s) == Integer.MAX_VALUE) {
                         log(path + " original quality kept native");
                         return;
@@ -118,6 +128,7 @@ final class VerifiedSendSpec {
                     shortEdge.setInt(s, 0);
                     allow2160p.setBoolean(s, newEdge > VideoSendPolicy.EDGE_1080P);
                     keepsSource.setBoolean(s, true);
+                    decisions.put(s, ms);
                     log(path + " source=" + w + "x" + h + " srcBitrate=" + srcBps
                             + " durationMs=" + ms + " fps=" + fps + " | " + before + " -> limit=" + limitMb
                             + " edge=" + newEdge + " short=0 bitrate=" + videoBps
@@ -152,7 +163,12 @@ final class VerifiedSendSpec {
             tx.hook(ctor, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
                     Object s = param.args[2], m = param.args[0];
-                    if (!spec.isInstance(s) || !media.isInstance(m) || applier.policed(s)) return;
+                    if (!spec.isInstance(s) || !media.isInstance(m)) return;
+                    Long selected = decisions.get(s);
+                    if (selected != null) {
+                        if (selected > 0) applier.apply("job " + job + " selected", s, m, selected);
+                        return;
+                    }
                     long full = 0;
                     try { full = (long) durationMs.invoke(null, m); } catch (Throwable ignored) { }
                     applier.apply("job " + job + " backstop", s, m, full);
@@ -160,8 +176,41 @@ final class VerifiedSendSpec {
             });
         }
 
-        installEncoderBudget(tx, loader);
-        installResolutionProbe(tx, loader);
+        // A04 can resume on another thread. Scope the actual A06 read to each synchronous
+        // invocation, then follow the returned RlA by identity across the encoder handoff.
+        Class<?> jobClass = loader.loadClass(host("7nl"));
+        Class<?> processor = loader.loadClass(
+                "com.whatsapp.media.transcoder.playablemediaprocessor.PlayableMediaProcessor");
+        Method process = null;
+        for (Method candidate : processor.getDeclaredMethods()) {
+            if (candidate.getName().equals("A04") && candidate.getParameterCount() == 5
+                    && candidate.getParameterTypes()[0] == jobClass
+                    && candidate.getParameterTypes()[1] == processor) process = candidate;
+        }
+        if (process == null) throw new NoSuchMethodException("PlayableMediaProcessor.A04");
+        tx.hook(process, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                var stack = processing.get();
+                if (stack == null) processing.set(stack = new ArrayDeque<>());
+                stack.push(false);
+            }
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                var stack = processing.get();
+                if (stack != null && !stack.isEmpty()) stack.pop();
+                if (stack != null && stack.isEmpty()) processing.remove();
+            }
+        });
+        tx.hook(jobClass.getDeclaredMethod("A06"), new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                var stack = processing.get();
+                if (stack == null || stack.isEmpty()) return;
+                Long selected = decisions.get(param.getResult());
+                stack.pop();
+                stack.push(selected != null && selected > 0);
+            }
+        });
+        installEncoderBudget(tx, loader, ownedParams);
+        installResolutionProbe(tx, loader, processing, ownedParams);
     }
 
     private static Method staticOneArg(Class<?> owner, String name, Class<?> returns) throws Exception {
@@ -176,7 +225,7 @@ final class VerifiedSendSpec {
     }
 
     /** Lowers the hardware encoder request so the delivered bitrate is the job's baseline. */
-    private static void installEncoderBudget(HookTransaction tx, ClassLoader loader) throws Exception {
+    private static void installEncoderBudget(HookTransaction tx, ClassLoader loader, VideoSendPolicy.Decisions ownedParams) throws Exception {
         Class<?> params = Class.forName(host("RlA"), false, loader);
         Field baseline = VerifiedVideoFrameRate.field(params, "A01", int.class);
         Class<?> rzq = Class.forName(host("RZq"), false, loader);
@@ -207,6 +256,7 @@ final class VerifiedSendSpec {
                 if (!(param.args[0] instanceof MediaFormat format)) return;
                 String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null || !mime.startsWith("video/") || !format.containsKey(MediaFormat.KEY_BIT_RATE)) return;
+                if (!Long.valueOf(1).equals(ownedParams.get(stack.peek()))) return;
                 int base = baseline.getInt(stack.peek());
                 int request = format.getInteger(MediaFormat.KEY_BIT_RATE);
                 int capped = VideoSendPolicy.encoderRequestCap(base, request);
@@ -220,7 +270,8 @@ final class VerifiedSendSpec {
     }
 
     /** Diagnostic: the size {@code Ru1.A05} derives from the edge, short edge and 2160p switch. */
-    private static void installResolutionProbe(HookTransaction tx, ClassLoader loader) {
+    private static void installResolutionProbe(HookTransaction tx, ClassLoader loader,
+            ThreadLocal<ArrayDeque<Boolean>> processing, VideoSendPolicy.Decisions ownedParams) {
         try {
             Class<?> resolver = Class.forName(host("Ru1"), false, loader);
             Class<?> params = Class.forName(host("RlA"), false, loader);
@@ -232,7 +283,9 @@ final class VerifiedSendSpec {
                     @Override protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         Object r = param.getResult();
                         if (param.hasThrowable() || r == null) return;
-                        log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
+                        var stack = processing.get();
+                    if (stack != null && !stack.isEmpty()) ownedParams.put(r, stack.peek() ? 1 : 0);
+                    log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
                                 + param.args[5] + " edge=" + param.args[6] + " short=" + param.args[7]
                                 + " 2160p=" + param.args[8] + " -> " + w.getInt(r) + "x" + h.getInt(r));
                     }

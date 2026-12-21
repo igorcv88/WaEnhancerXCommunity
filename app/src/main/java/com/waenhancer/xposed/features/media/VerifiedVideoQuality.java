@@ -132,6 +132,7 @@ final class VerifiedVideoQuality {
                 Object spec = param.getResult();
                 if (param.hasThrowable() || spec == null || !processSpec.isInstance(spec)) return;
                 if (!(param.args[0] instanceof Integer tier)) return;
+                if (VideoSendPolicy.budget(budgetMib, (long) param.args[1]).status() == VideoSendPolicy.BudgetStatus.INFEASIBLE) return;
                 if (upgradesToHd(tier)) {
                     // Same call with the HD tier: the nested call runs this hook with tier 3, so
                     // the native HD profile (including its duration-dependent adjustments) is

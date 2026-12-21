@@ -31,8 +31,36 @@ final class VideoSendPolicy {
 
     private VideoSendPolicy() {}
 
+    // Host specs have mutable value equality. Keep provenance by identity, never by hashCode.
+    static final class Decisions {
+        private final java.util.ArrayList<Entry> entries = new java.util.ArrayList<>();
+        private record Entry(java.lang.ref.WeakReference<Object> key, long duration) {}
+
+        synchronized void put(Object key, long duration) {
+            entries.removeIf(e -> e.key.get() == null || e.key.get() == key);
+            entries.add(new Entry(new java.lang.ref.WeakReference<>(key), duration));
+        }
+
+        synchronized Long get(Object key) {
+            if (key != null) for (Entry e : entries) if (e.key.get() == key) return e.duration;
+            return null;
+        }
+
+        synchronized void copy(Object original, Object copy) {
+            Long value = get(original);
+            if (value != null && copy != null) put(copy, value);
+        }
+    }
+
+    static long budgetBytes(int mib) {
+        return mib > 0 && mib <= 1800 ? mib * 1_048_576L : 0;
+    }
+
     /** Duration the encode covers, mirroring {@code 8hD.A02}: a trim range wins over the full clip. */
     static long effectiveDurationMs(long fullMs, long startMs, long endMs) {
+        startMs = Math.max(0, startMs);
+        if (fullMs > 0) endMs = Math.min(fullMs, endMs);
+        if (endMs > 0 && endMs <= startMs) return 0;
         boolean trimmed = startMs > 0 || (endMs > 0 && (fullMs <= 0 || endMs < fullMs));
         if (!trimmed) return Math.max(0, fullMs);
         if (endMs > startMs) return endMs - startMs;
@@ -46,7 +74,7 @@ final class VideoSendPolicy {
     static Budget budget(int budgetMib, long durationMs) {
         if (budgetMib <= 0 || budgetMib > 1800 || durationMs <= 0
                 || durationMs > 24L * 3600_000L) return new Budget(BudgetStatus.INVALID, 0);
-        long bytes = (long) budgetMib * 1_048_576L;
+        long bytes = budgetBytes(budgetMib);
         // Keep the multiplication in long and reserve 2% before audio. Bounds above and the
         // slider bounds keep this product below Long.MAX_VALUE.
         long totalBps = bytes * 8L * 98L * 10L / durationMs;
@@ -61,7 +89,7 @@ final class VideoSendPolicy {
 
     /** Raw-upload size check ({@code fileBytes / 1e6 > limit}): the budget in decimal MB. */
     static int limitMb(int budgetMib) {
-        long mb = (long) budgetMib * 1_048_576L / 1_000_000L;
+        long mb = budgetBytes(budgetMib) / 1_000_000L;
         return (int) Math.max(1, Math.min(Integer.MAX_VALUE, mb));
     }
 
@@ -83,7 +111,12 @@ final class VideoSendPolicy {
             int w = even(width * scale), h = even(height * scale);
             long delivered = sourceBps > 0 ? Math.min(videoBps, sourceBps) : videoBps;
             double bpp = delivered / ((double) w * h * fps);
-            if (bpp >= MIN_BPP_2160P && (support == null || support.supports(w, h, fps))) {
+            // In the uncertainty band of the mux estimate, prefer a supported full-size
+            // source. Never spend the reserved bytes or increase the bitrate request.
+            boolean near = bpp >= MIN_BPP_2160P * CONTAINER_HEADROOM
+                    && sourceBps >= MIN_BPP_2160P * w * h * fps
+                    && longEdge <= EDGE_2160P && support != null;
+            if ((bpp >= MIN_BPP_2160P || near) && (support == null || support.supports(w, h, fps))) {
                 return Math.min(longEdge, EDGE_2160P);
             }
         }

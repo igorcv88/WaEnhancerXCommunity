@@ -29,13 +29,36 @@ public class VideoSendPolicyTest {
         assertEquals(27_865_045, VideoSendPolicy.videoBitrateBps(180, 52_801));
     }
 
-    @Test public void currentUhdThresholdFallsBetweenAdjacentMilliseconds() {
+    @Test public void uncertaintyBandKeepsAdjacentDurationsTogether() {
         int before = VideoSendPolicy.videoBitrateBps(160, 52_522);
         int after = VideoSendPolicy.videoBitrateBps(160, 52_523);
         assertEquals(24_883_481, before);
         assertEquals(24_883_004, after);
         assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, before, 119_944_357, 60, true, ANY));
-        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
+    }
+
+    @Test public void nearThresholdRequiresAHostCandidateWithoutIncreasingBudget() {
+        int rate = VideoSendPolicy.videoBitrateBps(160, 52_801);
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, ANY));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, UP_TO_1080P60));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 0, 60, true, ANY));
+        assertEquals(209_715_200L, VideoSendPolicy.budgetBytes(200));
+        assertEquals(0, VideoSendPolicy.effectiveDurationMs(5000, 4500, 4200));
+        assertEquals(500, VideoSendPolicy.effectiveDurationMs(5000, 4500, 5500));
+    }
+
+    @Test public void copyCarriesTrimAcrossEqualButIndependentJobs() {
+        var decisions = new VideoSendPolicy.Decisions();
+        Object a = new String("same"), b = new String("same"), copy = new Object();
+        decisions.put(a, 16278);
+        decisions.put(b, 52801);
+        decisions.copy(a, copy);
+        decisions.put(a, 0);
+        assertEquals(Long.valueOf(16278), decisions.get(copy));
+        assertEquals(Long.valueOf(52801), decisions.get(b));
+        assertEquals(Long.valueOf(0), decisions.get(a));
+        assertEquals(null, decisions.get(new Object()));
     }
 
     @Test public void longDurationReportsInfeasibleRatherThanExceedingBudget() {
