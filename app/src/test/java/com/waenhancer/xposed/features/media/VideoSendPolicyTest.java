@@ -155,4 +155,17 @@ public class VideoSendPolicyTest {
         assertEquals(1_000_000, VideoSendPolicy.encoderRequestCap(15_000_000, 1_000_000));
         assertEquals(5_000_000, VideoSendPolicy.encoderRequestCap(0, 5_000_000));
     }
+
+    @Test public void localOutputBoundaryAndJobIdentityAreIndependent() {
+        assertEquals(-1, VideoSendPolicy.fits(0, 200));
+        assertEquals(1, VideoSendPolicy.fits(208_000_000, 200));
+        assertEquals(1, VideoSendPolicy.fits(209_715_200, 200));
+        assertEquals(0, VideoSendPolicy.fits(209_715_201, 200));
+        assertEquals(0, VideoSendPolicy.fits(226_000_000, 200));
+        var jobs = new VideoSendPolicy.Decisions();
+        Object a = new String("x"), b = new String("x");
+        assertEquals(1L, jobs.id(a));
+        assertEquals(2L, jobs.id(b));
+        assertEquals(1L, jobs.id(a));
+    }
 }

@@ -46,6 +46,15 @@ final class VideoSendPolicy {
             return null;
         }
 
+        private long nextId;
+        synchronized long id(Object key) {
+            if (key == null) return 0;
+            Long previous = get(key);
+            if (previous != null) return previous;
+            put(key, ++nextId);
+            return nextId;
+        }
+
         synchronized void copy(Object original, Object copy) {
             Long value = get(original);
             if (value != null && copy != null) put(copy, value);
@@ -85,6 +94,12 @@ final class VideoSendPolicy {
 
     static int videoBitrateBps(int budgetMib, long durationMs) {
         return budget(budgetMib, durationMs).videoBps();
+    }
+
+    /** Unknown or empty output is not evidence of success. */
+    static int fits(long bytes, int mib) {
+        long ceiling = budgetBytes(mib);
+        return bytes <= 0 || ceiling == 0 ? -1 : bytes <= ceiling ? 1 : 0;
     }
 
     /** Raw-upload size check ({@code fileBytes / 1e6 > limit}): the budget in decimal MB. */

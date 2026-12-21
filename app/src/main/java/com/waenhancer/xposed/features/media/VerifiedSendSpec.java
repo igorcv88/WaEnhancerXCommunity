@@ -87,7 +87,8 @@ final class VerifiedSendSpec {
 
         var decisions = new VideoSendPolicy.Decisions();
         var ownedParams = new VideoSendPolicy.Decisions();
-        var processing = new ThreadLocal<ArrayDeque<Boolean>>();
+        var jobs = new VideoSendPolicy.Decisions();
+        var processing = new ThreadLocal<ArrayDeque<Long>>();
         for (Method copy : spec.getDeclaredMethods()) {
             if (!copy.getName().equals("A00") || copy.getReturnType() != spec
                     || copy.getParameterCount() != 15 || copy.getParameterTypes()[1] != spec) continue;
@@ -195,7 +196,7 @@ final class VerifiedSendSpec {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 var stack = processing.get();
                 if (stack == null) processing.set(stack = new ArrayDeque<>());
-                stack.push(false);
+                stack.push(0L);
             }
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 var stack = processing.get();
@@ -208,14 +209,44 @@ final class VerifiedSendSpec {
                 var stack = processing.get();
                 if (stack == null || stack.isEmpty()) return;
                 Long selected = decisions.get(param.getResult());
-                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V04,
+                long job = jobs.id(param.thisObject);
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V04, job,
                         selected == null ? 0 : 1, selected != null && selected > 0 ? 1 : 0, selected == null ? -1 : selected);
                 stack.pop();
-                stack.push(selected != null && selected > 0);
+                stack.push(selected != null && selected > 0 ? job : 0L);
             }
         });
         installEncoderBudget(tx, loader, ownedParams);
         installResolutionProbe(tx, loader, processing, ownedParams);
+        if (PreviewMetrics.ENABLED) observeValidation(tx, loader, jobClass, jobs, budgetMib);
+    }
+
+    // 93O.DTB reads 8d3.A03().length() in this validator. No paths, payloads or
+    // network identifiers are recorded. A normal return is only a local observation.
+    private static void observeValidation(HookTransaction tx, ClassLoader loader, Class<?> jobClass,
+                                          VideoSendPolicy.Decisions jobs, int budgetMib) {
+        try {
+            Method output = loader.loadClass(host("8d3")).getDeclaredMethod("A03");
+            if (output.getReturnType() != java.io.File.class) return;
+            output.setAccessible(true);
+            Method validation = loader.loadClass(host("8O9")).getDeclaredMethod("A00", jobClass, boolean.class);
+            tx.hook(validation, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    long job = jobs.id(param.args[0]);
+                    long bytes = -1;
+                    try {
+                        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
+                                && output.invoke(param.args[0]) instanceof java.io.File file) bytes = file.length();
+                    } catch (Throwable unreadable) { /* Leave measurement unknown. */ }
+                    PreviewMetrics.emit(PreviewMetrics.Event.V08, job, bytes, VideoSendPolicy.budgetBytes(budgetMib),
+                            VideoSendPolicy.fits(bytes, budgetMib));
+                    PreviewMetrics.emit(PreviewMetrics.Event.V09, job, param.hasThrowable() ? 0 : 1,
+                            Boolean.TRUE.equals(param.args[1]) ? 1 : 0);
+                }
+            });
+        } catch (Throwable unavailable) {
+            log("local output measurement unavailable");
+        }
     }
 
     private static Method staticOneArg(Class<?> owner, String name, Class<?> returns) throws Exception {
@@ -243,8 +274,10 @@ final class VerifiedSendSpec {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     var stack = active.get();
                     if (stack == null) active.set(stack = new ArrayDeque<>());
-                    if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V06,
-                            Long.valueOf(1).equals(ownedParams.get(param.args[2])) ? 1 : 0);
+                    if (PreviewMetrics.ENABLED) {
+                        Long job = ownedParams.get(param.args[2]);
+                        PreviewMetrics.emit(PreviewMetrics.Event.V06, job == null ? 0 : job, job != null && job > 0 ? 1 : 0);
+                    }
                     stack.push(param.args[2] == null ? Boolean.FALSE : param.args[2]);
                 }
 
@@ -263,12 +296,13 @@ final class VerifiedSendSpec {
                 if (!(param.args[0] instanceof MediaFormat format)) return;
                 String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null || !mime.startsWith("video/") || !format.containsKey(MediaFormat.KEY_BIT_RATE)) return;
-                if (!Long.valueOf(1).equals(ownedParams.get(stack.peek()))) return;
+                Long job = ownedParams.get(stack.peek());
+                if (job == null || job <= 0) return;
                 int base = baseline.getInt(stack.peek());
                 int request = format.getInteger(MediaFormat.KEY_BIT_RATE);
                 int capped = VideoSendPolicy.encoderRequestCap(base, request);
                 if (capped != request) format.setInteger(MediaFormat.KEY_BIT_RATE, capped);
-                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V07, base, request, capped);
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V07, job, base, request, capped);
                 log("encoder " + mime + " " + format.getInteger(MediaFormat.KEY_WIDTH) + "x"
                         + format.getInteger(MediaFormat.KEY_HEIGHT) + " baseline=" + base
                         + " request=" + request + " -> " + capped + " (overshoot "
@@ -279,30 +313,29 @@ final class VerifiedSendSpec {
 
     /** Associate the selected job with the size {@code Ru1.A05} derives from the edge, short edge and 2160p switch. */
     private static void installResolutionProbe(HookTransaction tx, ClassLoader loader,
-            ThreadLocal<ArrayDeque<Boolean>> processing, VideoSendPolicy.Decisions ownedParams) throws Exception {
+            ThreadLocal<ArrayDeque<Long>> processing, VideoSendPolicy.Decisions ownedParams) throws Exception {
         boolean installed = false;
-        {
-            Class<?> resolver = Class.forName(host("Ru1"), false, loader);
-            Class<?> params = Class.forName(host("RlA"), false, loader);
-            Field w = VerifiedVideoFrameRate.field(params, "A0C", int.class);
-            Field h = VerifiedVideoFrameRate.field(params, "A0A", int.class);
-            for (Method m : resolver.getDeclaredMethods()) {
-                if (!m.getName().equals("A05") || m.getReturnType() != params || m.getParameterCount() != 9) continue;
-                tx.hook(m, new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        Object r = param.getResult();
-                        if (param.hasThrowable() || r == null) return;
-                        var stack = processing.get();
-                        ownedParams.put(r, stack != null && !stack.isEmpty() && stack.peek() ? 1 : 0);
-                        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V05,
-                                Long.valueOf(1).equals(ownedParams.get(r)) ? 1 : 0, w.getInt(r), h.getInt(r));
-                        log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
-                                + param.args[5] + " edge=" + param.args[6] + " short=" + param.args[7]
-                                + " 2160p=" + param.args[8] + " -> " + w.getInt(r) + "x" + h.getInt(r));
-                    }
-                });
-                installed = true;
-            }
+        Class<?> resolver = Class.forName(host("Ru1"), false, loader);
+        Class<?> params = Class.forName(host("RlA"), false, loader);
+        Field w = VerifiedVideoFrameRate.field(params, "A0C", int.class);
+        Field h = VerifiedVideoFrameRate.field(params, "A0A", int.class);
+        for (Method m : resolver.getDeclaredMethods()) {
+            if (!m.getName().equals("A05") || m.getReturnType() != params || m.getParameterCount() != 9) continue;
+            tx.hook(m, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                    Object r = param.getResult();
+                    if (param.hasThrowable() || r == null) return;
+                    var stack = processing.get();
+                    long job = stack != null && !stack.isEmpty() ? stack.peek() : 0;
+                    ownedParams.put(r, job);
+                    if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V05,
+                            job, job > 0 ? 1 : 0, w.getInt(r), h.getInt(r));
+                    log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
+                            + param.args[5] + " edge=" + param.args[6] + " short=" + param.args[7]
+                            + " 2160p=" + param.args[8] + " -> " + w.getInt(r) + "x" + h.getInt(r));
+                }
+            });
+            installed = true;
         }
         if (!installed) throw new NoSuchMethodException("Ru1.A05");
     }
