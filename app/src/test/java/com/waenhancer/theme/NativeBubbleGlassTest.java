@@ -241,7 +241,7 @@ public class NativeBubbleGlassTest {
         assertEquals(8f, NativeBubbleGlass.BUBBLE_REFRACT_AMOUNT_DP, 0f);
         String app = read("src/main/java/com/waenhancer/xposed/features/customization/AppLiquidGlass.java");
         assertTrue("Bubble Colors tints the glass at the slider opacity",
-                app.contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base);"));
+                app.contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base, LiquidGlassMaterials.bubbleRole(outgoing));"));
     }
 
     // --- Device review 2026-11-03: transparent rows, tail, reply corners ------------------
@@ -257,7 +257,7 @@ public class NativeBubbleGlassTest {
         int hook = app.indexOf("private void drawNativeBubble(");
         String body = app.substring(hook, app.indexOf("\n    }\n", hook));
         assertFalse(body.contains("prefs"));
-        assertTrue(app.contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base);"));
+        assertTrue(app.contains("return bubbleGlass.draw(bubble, canvas, bubbleDrawMaterial(outgoing, base), base, LiquidGlassMaterials.bubbleRole(outgoing));"));
     }
 
     @Test public void scopeDecisionIsPure() {
