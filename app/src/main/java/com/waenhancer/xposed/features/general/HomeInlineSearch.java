@@ -21,12 +21,9 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.Filter;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.waenhancer.xposed.core.WppCore;
 import com.waenhancer.xposed.core.components.FMessageWpp;
@@ -34,7 +31,6 @@ import com.waenhancer.xposed.core.components.WaContactWpp;
 import com.waenhancer.xposed.core.devkit.Unobfuscator;
 import com.waenhancer.xposed.utils.Utils;
 
-import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -44,8 +40,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -55,7 +49,7 @@ import de.robv.android.xposed.XposedHelpers;
 /**
  * Icon-mode search on the existing home chat list. No SearchFragment is created, no native
  * RecyclerView adapter is replaced, and the existing search-bar surface keeps its glass owner.
- * The filter hook is installed only when the native conversations filter can be resolved.
+ * Observe the verified native source. Only project the selected adapter on the UI thread.
  */
 final class HomeInlineSearch {
 
@@ -66,20 +60,14 @@ final class HomeInlineSearch {
 
     private final ClassLoader loader;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<Filter, CharSequence> filters = Collections.synchronizedMap(new WeakHashMap<>());
     private final WeakHashMap<Activity, ActivityState> activities = new WeakHashMap<>();
     private final int searchId;
     private final int innerId;
     private final int listId;
     private final int menuId;
-    private final AtomicBoolean filterErrorReported = new AtomicBoolean();
-    private final AtomicBoolean filterSeen = new AtomicBoolean();
-    private final AtomicBoolean sourceSeen = new AtomicBoolean();
     private final AtomicInteger traceBudget = new AtomicInteger(80);
-    private final Map<String, String> titleCache = new ConcurrentHashMap<>();
-    private volatile String query = "";
-    private Runnable pendingFilter;
-    private long queryGeneration;
+    private final Map<Object, Boolean> fragments = Collections.synchronizedMap(new WeakHashMap<>());
+    private Field rowsField, adapterField, rootField;
     private ActivityState searchOwner;
 
     HomeInlineSearch(ClassLoader loader) {
@@ -93,152 +81,23 @@ final class HomeInlineSearch {
     boolean install() {
         if (searchId <= 0 || innerId <= 0 || menuId <= 0) return false;
         try {
-            Method publish = Unobfuscator.loadGetFiltersMethod(loader);
-            if (publish == null) return false;
-            Method perform = null;
-            for (Class<?> type = publish.getDeclaringClass(); type != null && type != Filter.class;
-                    type = type.getSuperclass()) {
-                for (Method candidate : type.getDeclaredMethods()) {
-                    if (candidate.getName().equals("performFiltering")
-                            && candidate.getParameterCount() == 1
-                            && candidate.getParameterTypes()[0] == CharSequence.class
-                            && "android.widget.Filter$FilterResults".equals(candidate.getReturnType().getName())) {
-                        perform = candidate;
-                        break;
-                    }
-                }
-                if (perform != null) break;
-            }
-            if (perform == null || !Filter.class.isAssignableFrom(publish.getDeclaringClass())) {
-                return false;
-            }
-            XposedBridge.hookMethod(perform, new XC_MethodHook() {
+            Method source = Unobfuscator.loadTabFragmentMethod(loader);
+            Class<?> fragment = source.getDeclaringClass();
+            if (!fragment.getName().equals("com.whatsapp.conversationslist.ConversationsFragmentKt")
+                    || !source.getName().equals("A31")) return false;
+            rowsField = XposedHelpers.findField(fragment, "A0b");
+            adapterField = XposedHelpers.findField(fragment, "A0G");
+            rootField = XposedHelpers.findField(loader.loadClass("androidx.fragment.app.Fragment"), "A0B");
+            if (!List.class.isAssignableFrom(rowsField.getType())
+                    || !View.class.isAssignableFrom(rootField.getType())) return false;
+            // SeparateGroup owns classification. Observe identity only, never rewrite A31 or KaO.
+            XposedBridge.hookMethod(source, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    try {
-                    if (!(param.thisObject instanceof Filter) || param.getResult() == null) return;
-                    Filter filter = (Filter) param.thisObject;
-                    filters.put(filter, param.args[0] instanceof CharSequence
-                            ? param.args[0].toString() : "");
-                    if (filterSeen.compareAndSet(false, true)) {
-                        trace("native-filter-seen", "class=" + filter.getClass().getName());
-                    }
-                    String requested = query;
-                    if (requested.isEmpty()) return;
-                    Object result = param.getResult();
-                    Object values;
-                    try { values = XposedHelpers.getObjectField(result, "values"); }
-                    catch (Throwable ignored) { return; }
-                    if (!(values instanceof List<?>)) {
-                        trace("filter-result-type", "values=" + (values == null ? "null" : values.getClass().getName()));
-                        return;
-                    }
-                    List<?> rows = (List<?>) values;
-                    if (!hasChatRows(rows)) {
-                        trace("filter-without-chat-rows", "queryLength=" + requested.length()
-                                + " rows=" + rows.size()
-                                + " firstType=" + (rows.isEmpty() || rows.get(0) == null
-                                ? "none" : rows.get(0).getClass().getName()));
-                        return; // Unknown WhatsApp layout: leave results native.
-                    }
-                    List<Object> matching = new ArrayList<>(rows.size());
-                    Map<String, String> titles = new HashMap<>();
-                    int chatRows = 0;
-                    int matchedChats = 0;
-                    for (Object row : rows) {
-                        Object jid = chatJid(row);
-                        if (jid != null) chatRows++;
-                        boolean accepted = jid == null || matches(jid, requested, titles);
-                        if (jid != null && accepted) matchedChats++;
-                        if (accepted) {
-                            matching.add(row); // Keep native non-chat headers and separators.
-                        }
-                    }
-                    XposedHelpers.setObjectField(result, "values", matching);
-                    XposedHelpers.setIntField(result, "count", matching.size());
-                    long namesAvailable = titles.values().stream()
-                            .filter(name -> name != null && !name.isEmpty()
-                                    && !"Whatsapp Contact".equals(name)).count();
-                    trace("filter-applied", "queryLength=" + requested.length()
-                            + " numeric=" + requested.trim().matches("[+() 0-9-]+")
-                            + " inputRows=" + rows.size() + " jidRows=" + chatRows
-                            + " matchedChats=" + matchedChats + " nameLookups=" + titles.size()
-                            + " namesAvailable=" + namesAvailable + " outputRows=" + matching.size());
-                    } catch (Throwable error) {
-                        trace("filter-error", "type=" + error.getClass().getName());
-                        if (filterErrorReported.compareAndSet(false, true)) {
-                            XposedBridge.log("[WAEX/HomeInlineSearch] native filter left untouched: " + error);
-                        }
+                    if (!param.hasThrowable() && param.getResult() instanceof List<?>) {
+                        fragments.put(param.thisObject, Boolean.TRUE);
                     }
                 }
             });
-            // A native filtering pass is not proof that the visible adapter accepted its rows.
-            // This hook records the publication boundary without inspecting contact data.
-            XposedBridge.hookMethod(publish, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam param) {
-                    if (query.isEmpty() || param.args.length < 2 || param.args[1] == null) return;
-                    try {
-                        Object values = XposedHelpers.getObjectField(param.args[1], "values");
-                        trace("native-results-publish", "queryLength=" + query.length()
-                                + " resultType=" + (values == null ? "null" : values.getClass().getName())
-                                + " resultRows=" + (values instanceof List<?> ? ((List<?>) values).size() : -1));
-                    } catch (Throwable error) {
-                        trace("publish-inspection-error", "type=" + error.getClass().getName());
-                    }
-                }
-            });
-
-            // Recent home lists do not call the old conversations Filter at all. This source
-            // is already resolved and hooked by SeparateGroup and returns the data consumed
-            // by ConversationsFragment's native list. Unknown row shapes remain untouched.
-            try {
-                Method source = Unobfuscator.loadTabFragmentMethod(loader);
-                XposedBridge.hookMethod(source, new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam param) {
-                        try {
-                            Object value = param.getResult();
-                            if (!(value instanceof List<?>)) return;
-                            List<?> rows = (List<?>) value;
-                            if (sourceSeen.compareAndSet(false, true)) {
-                                trace("home-source-seen", "rows=" + rows.size()
-                                        + " firstType=" + firstType(rows));
-                            }
-                            String requested = query;
-                            if (requested.isEmpty()) return;
-                            if (!hasChatRows(rows)) {
-                                trace("home-source-unknown-rows", "queryLength=" + requested.length()
-                                        + " rows=" + rows.size() + " firstType=" + firstType(rows));
-                                return;
-                            }
-                            List<Object> filtered = new ArrayList<>(rows.size());
-                            int recognized = 0;
-                            int matched = 0;
-                            for (Object row : rows) {
-                                Object jid = chatJid(row);
-                                if (jid != null) recognized++;
-                                boolean keep = jid == null || matches(jid, requested, titleCache);
-                                if (jid != null && keep) matched++;
-                                if (keep) filtered.add(row);
-                            }
-                            param.setResult(filtered);
-                            long namesAvailable = titleCache.values().stream()
-                                    .filter(name -> name != null && !name.isEmpty()
-                                            && !"Whatsapp Contact".equals(name)).count();
-                            trace("home-source-filtered", "queryLength=" + requested.length()
-                                    + " inputRows=" + rows.size() + " chatRows=" + recognized
-                                    + " matchedChats=" + matched + " cachedNames=" + titleCache.size()
-                                    + " namesAvailable=" + namesAvailable
-                                    + " outputRows=" + filtered.size());
-                        } catch (Throwable error) {
-                            trace("home-source-error", "type=" + error.getClass().getName());
-                        }
-                    }
-                });
-                trace("home-source-hook", "installed=true");
-            } catch (Throwable sourceError) {
-                trace("home-source-hook", "installed=false error="
-                        + sourceError.getClass().getName());
-            }
-
             Class<?> home = WppCore.getHomeActivityClass(loader);
             XposedHelpers.findAndHookMethod(home, "onCreate", android.os.Bundle.class, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
@@ -250,6 +109,18 @@ final class HomeInlineSearch {
                 XposedBridge.hookMethod(resume, com.waenhancer.xposed.core.HostHooks.scopedTo(home, resume, new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (param.thisObject instanceof Activity) attach((Activity) param.thisObject);
+                    }
+                }));
+            }
+            Method pause = nearest(home, "onPause");
+            if (pause != null) {
+                XposedBridge.hookMethod(pause, com.waenhancer.xposed.core.HostHooks.scopedTo(home, pause, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        ActivityState state = activities.get(param.thisObject);
+                        if (state != null) {
+                            state.retry++;
+                            collapse(state, false);
+                        }
                     }
                 }));
             }
@@ -381,6 +252,13 @@ final class HomeInlineSearch {
     private void scan(ActivityState state) {
         state.scheduled = false;
         if (!state.root.isAttachedToWindow() || state.activity.isFinishing()) return;
+        if (activities.get(state.activity) != state) return;
+        if (state.active != null && !state.active.attached()) collapse(state, false);
+        state.rows.entrySet().removeIf(item -> {
+            if (item.getKey().isAttachedToWindow()) return false;
+            item.getValue().restore();
+            return true;
+        });
         View pager = state.root.findViewById(Utils.getID("pager_holder", "id"));
         if (pager == null) return;
         List<View> found = new ArrayList<>();
@@ -418,7 +296,7 @@ final class HomeInlineSearch {
             attach(activity);
             state = activities.get(activity);
         }
-        if (state == null) return false;
+        if (state == null || state.fallback) return false;
         scan(state);
         long now = SystemClock.uptimeMillis();
         // A single action can traverse both MenuItemClickListener and onOptionsItemSelected.
@@ -431,46 +309,103 @@ final class HomeInlineSearch {
             return true;
         }
         SearchRow target = visibleRow(state);
-        if (target == null) return false;
-        if (searchOwner != null && searchOwner != state) collapse(searchOwner, false);
+        if (target == null) {
+            if (!state.mounting) return false;
+            ActivityState waiting = state;
+            long ticket = ++waiting.retry;
+            waiting.lastActionAt = now;
+            waiting.root.postOnAnimation(() -> {
+                if (activities.get(activity) != waiting || ticket != waiting.retry || waiting.active != null) return;
+                scan(waiting);
+                SearchRow ready = visibleRow(waiting);
+                if (ready != null) open(waiting, ready);
+                else {
+                    waiting.lastActionAt = -1;
+                    waiting.fallback = true;
+                    try { activity.getWindow().performPanelIdentifierAction(android.view.Window.FEATURE_OPTIONS_PANEL, menuId, 0); }
+                    finally { waiting.fallback = false; }
+                }
+            });
+            return true;
+        }
         state.lastActionAt = now;
+        open(state, target);
+        return true;
+    }
+
+    private void open(ActivityState state, SearchRow target) {
+        Activity activity = state.activity;
+        state.retry++;
+        if (searchOwner != null && searchOwner != state) collapse(searchOwner, false);
         trace("icon-toggle", "state=open");
-        titleCache.clear();
         state.active = target;
         searchOwner = state;
         target.row.animate().cancel();
         target.row.setVisibility(View.VISIBLE);
         target.positionEditor();
-        target.row.post(target::positionEditor);
+        target.row.post(() -> { if (target.owner.active == target) target.positionEditor(); });
         target.row.setAlpha(0f);
         target.row.setTranslationY(-dp(activity, 7));
         target.row.animate().alpha(1f).translationY(0).setDuration(ANIMATION_MS).start();
         target.startPlaceholderGuard();
         target.editor.setVisibility(View.VISIBLE);
-        focus(target.editor);
+        focus(target);
         registerBack(state);
-        return true;
     }
+
 
     private SearchRow visibleRow(ActivityState state) {
-        SearchRow best = null;
-        int maxVisible = 0;
-        Rect rect = new Rect();
-        for (SearchRow row : state.rows.values()) {
-            View parent = row.row.getParent() instanceof View ? (View) row.row.getParent() : null;
-            if (parent == null || !parent.getGlobalVisibleRect(rect)) continue;
-            int width = rect.width();
-            if (width > maxVisible) {
-                best = row;
-                maxVisible = width;
-            }
+        // Bind by fragment root and native adapter, independent of the module RecyclerView loader.
+        state.mounting = false;
+        Object[] candidates;
+        synchronized (fragments) { candidates = fragments.keySet().toArray(); }
+        for (Object fragment : candidates) {
+            if (fragment == null) continue;
+            try {
+                View root = (View) rootField.get(fragment);
+                Object adapter = adapterField.get(fragment);
+                if (root == null || adapter == null || !currentPage(root, state)) continue;
+                state.mounting = true;
+                View list = listId > 0 ? root.findViewById(listId) : null;
+                if (!bound(list, adapter) && !containsAdapter(root, adapter, 0)) continue;
+                SearchRow row = state.rows.get(root.findViewById(searchId));
+                if (row == null || !(rowsField.get(fragment) instanceof List<?> rows)) continue;
+                row.page = root;
+                row.fragment = fragment;
+                row.adapter = adapter;
+                row.projection = new InlineProjection(rows);
+                return row;
+            } catch (Throwable ignored) { /* A different page can coexist in the pager. */ }
         }
-        return best;
+        return null;
     }
 
-    private void focus(EditText editor) {
-        editor.requestFocus();
-        editor.post(() -> {
+    private static boolean bound(View view, Object adapter) {
+        if (view == null) return false;
+        try { return XposedHelpers.callMethod(view, "getAdapter") == adapter; }
+        catch (Throwable ignored) { return false; }
+    }
+
+    private static boolean containsAdapter(View view, Object adapter, int depth) {
+        if (!(view instanceof ViewGroup group) || depth > 14) return false;
+        if (bound(view, adapter)) return true;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (containsAdapter(group.getChildAt(i), adapter, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    private static boolean currentPage(View root, ActivityState state) {
+        if (!root.isShown() || root.getRootView() != state.root.getRootView()) return false;
+        Rect visible = state.visible;
+        return root.getGlobalVisibleRect(visible) && visible.width() * 2 > root.getWidth();
+    }
+
+    private void focus(SearchRow target) {
+        target.editor.requestFocus();
+        target.editor.post(() -> {
+            if (target.owner.active != target || !target.editor.isAttachedToWindow()) return;
+            EditText editor = target.editor;
             InputMethodManager keyboard = (InputMethodManager) editor.getContext()
                     .getSystemService(Context.INPUT_METHOD_SERVICE);
             if (keyboard != null) keyboard.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
@@ -484,15 +419,14 @@ final class HomeInlineSearch {
         // Inactive editors must not write global search state, including when cleared below.
         if (searchOwner == state) {
             searchOwner = null;
-            updateQuery("");
         }
+        target.release();
         unregisterBack(state);
         InputMethodManager keyboard = (InputMethodManager) state.activity
                 .getSystemService(Context.INPUT_METHOD_SERVICE);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(target.editor.getWindowToken(), 0);
         target.editor.clearFocus();
         target.editor.setText("");
-        titleCache.clear();
         target.editor.setVisibility(View.GONE);
         target.stopPlaceholderGuard();
         target.restoreNativePlaceholders();
@@ -510,80 +444,12 @@ final class HomeInlineSearch {
         }
     }
 
-    private void updateQuery(String value) {
-        query = value == null ? "" : value;
-        long generation = ++queryGeneration;
-        if (pendingFilter != null) main.removeCallbacks(pendingFilter);
-        pendingFilter = () -> {
-            if (generation != queryGeneration) return;
-            Map<Filter, CharSequence> snapshot;
-            synchronized (filters) { snapshot = new HashMap<>(filters); }
-            trace("query-refresh", "queryLength=" + query.length() + " filterCount=" + snapshot.size());
-            for (Map.Entry<Filter, CharSequence> item : snapshot.entrySet()) {
-                try { item.getKey().filter(item.getValue()); }
-                catch (Throwable ignored) { /* Unknown native filter: leave its list intact. */ }
-            }
-            refreshHomeListAdapters(generation);
-        };
-        main.postDelayed(pendingFilter, QUERY_DEBOUNCE_MS);
-    }
-
-    /** Rebind WhatsApp's own row adapter; the source hook decides the visible data. */
-    private void refreshHomeListAdapters(long generation) {
-        if (listId <= 0) {
-            trace("home-list-refresh", "idUnavailable=true");
-            return;
-        }
-        int views = 0;
-        int adapters = 0;
-        for (ActivityState state : new ArrayList<>(activities.values())) {
-            if (!state.root.isAttachedToWindow()) continue;
-            View pager = state.root.findViewById(Utils.getID("pager_holder", "id"));
-            if (pager == null) continue;
-            List<RecyclerView> found = new ArrayList<>();
-            collectListViews(pager, found, 0);
-            views += found.size();
-            for (RecyclerView list : found) {
-                RecyclerView.Adapter<?> adapter = list.getAdapter();
-                if (adapter == null) continue;
-                adapters++;
-                list.post(() -> {
-                    if (generation == queryGeneration && list.isAttachedToWindow() && list.getAdapter() == adapter) {
-                        try { adapter.notifyDataSetChanged(); }
-                        catch (RuntimeException error) {
-                            trace("home-list-refresh-error", "type=" + error.getClass().getName());
-                        }
-                    }
-                });
-            }
-        }
-        trace("home-list-refresh", "listViews=" + views + " adapters=" + adapters);
-    }
-
-    private void collectListViews(View view, List<RecyclerView> found, int depth) {
-        if (depth > 14 || found.size() >= 8) return;
-        if (view instanceof RecyclerView && view.getId() == listId) {
-            found.add((RecyclerView) view);
-            return;
-        }
-        if (!(view instanceof ViewGroup)) return;
-        ViewGroup group = (ViewGroup) view;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            collectListViews(group.getChildAt(i), found, depth + 1);
-        }
-    }
-
-    private static String firstType(List<?> rows) {
-        return rows.isEmpty() || rows.get(0) == null ? "none" : rows.get(0).getClass().getName();
-    }
-
-    private static boolean hasChatRows(List<?> rows) {
-        for (Object row : rows) if (chatJid(row) != null) return true;
-        return false;
-    }
-
     private static Object chatJid(Object row) {
         if (row == null) return null;
+        try {
+            Object jid = XposedHelpers.callMethod(row, "getJid");
+            if (jid != null) return jid;
+        } catch (Throwable ignored) { /* Legacy rows expose a field instead. */ }
         if (XposedHelpers.findMethodExactIfExists(row.getClass(), "getRawString") != null) {
             return row;
         }
@@ -601,7 +467,7 @@ final class HomeInlineSearch {
     private static boolean matches(Object jid, String requested, Map<String, String> titles) {
         try {
             Object raw = XposedHelpers.callMethod(jid, "getRawString");
-            if (!(raw instanceof String)) return true;
+            if (!(raw instanceof String)) return false;
             String rawJid = (String) raw;
             String title = titles.get(rawJid);
             if (title == null) {
@@ -611,11 +477,11 @@ final class HomeInlineSearch {
                     WaContactWpp contact = WaContactWpp.getWaContactFromJid(user);
                     if (contact != null && contact.getDisplayName() != null) title = contact.getDisplayName();
                 }
-                titles.put(rawJid, title);
+                if (title != null && !title.isEmpty() && !"Whatsapp Contact".equals(title)) titles.put(rawJid, title);
             }
             return HomeInlineSearchMatcher.matches(requested, title, rawJid, rawJid);
         } catch (Throwable ignored) {
-            return true; // Unknown row identity must never disappear due to our filter.
+            return false; // Leave the native source intact for clear and retry.
         }
     }
 
@@ -624,13 +490,15 @@ final class HomeInlineSearch {
     }
 
     private static final class ActivityState {
+        final Rect visible = new Rect();
         final Activity activity;
         final View root;
         Runnable scan;
         final WeakHashMap<View, SearchRow> rows = new WeakHashMap<>();
         ViewTreeObserver.OnGlobalLayoutListener layoutListener;
         SearchRow active;
-        boolean scheduled;
+        boolean scheduled, mounting, fallback;
+        long retry;
         long lastActionAt = -1;
         android.window.OnBackInvokedCallback back;
 
@@ -641,12 +509,95 @@ final class HomeInlineSearch {
     }
 
     private final class SearchRow {
+
+        Object fragment, adapter;
+        View page;
+        InlineProjection projection;
+        Runnable pending;
+        String query = "";
+        final Map<String, String> titles = new HashMap<>();
+
+        void updateQuery(String value) {
+            if (projection == null) return;
+            query = value;
+            long ticket = projection.edit();
+            if (pending != null) main.removeCallbacks(pending);
+            pending = () -> publish(ticket);
+            main.postDelayed(pending, value.isEmpty() ? 0 : QUERY_DEBOUNCE_MS);
+        }
+
+        boolean attached() {
+            try {
+                return page != null && currentPage(page, owner) && row.isAttachedToWindow()
+                        && rootField.get(fragment) == page && adapterField.get(fragment) == adapter;
+            } catch (Throwable ignored) { return false; }
+        }
+
+        void observe() {
+            if (!attached()) { collapse(owner, false); return; }
+            try {
+                if (rowsField.get(fragment) instanceof List<?> rows && !projection.owns(rows)) {
+                    projection.replace(rows);
+                    titles.clear();
+                    if (!query.isEmpty()) {
+                        if (pending != null) main.removeCallbacks(pending);
+                        publish(projection.edit());
+                    }
+                }
+            } catch (Throwable failure) { collapse(owner, false); }
+        }
+
+        void publish(long ticket) {
+            if (owner.active != this || projection == null || !projection.current(ticket)) return;
+            if (!attached()) { collapse(owner, false); return; }
+            try {
+                List<?> rows = (List<?>) rowsField.get(fragment);
+                if (rows == null) return;
+                if (!projection.owns(rows)) { observe(); return; }
+                String requested = query;
+                List<?> result = projection.project(ticket, rows, requested.isEmpty() ? null : item -> {
+                    Object jid = chatJid(item);
+                    return jid != null && matches(jid, requested, titles);
+                });
+                if (result == null || rowsField.get(fragment) != rows || !projection.current(ticket)) return;
+                if (result != rows) {
+                    rowsField.set(fragment, result);
+                    try { XposedHelpers.callMethod(adapter, "notifyDataSetChanged"); }
+                    catch (Throwable error) { rowsField.set(fragment, rows); throw error; }
+                }
+                trace("projection", "queryLength=" + requested.length() + " rows=" + result.size()
+                        + " generation=" + ticket);
+            } catch (Throwable failure) {
+                trace("projection-failed", failure.getClass().getSimpleName());
+                collapse(owner, false);
+            }
+        }
+
+        void release() {
+            if (pending != null) main.removeCallbacks(pending);
+            pending = null;
+            try {
+                if (projection != null && fragment != null && rowsField.get(fragment) instanceof List<?> rows) {
+                    List<?> restored = projection.restore(rows);
+                    if (restored != rows) {
+                        rowsField.set(fragment, restored);
+                        if (adapterField.get(fragment) == adapter) XposedHelpers.callMethod(adapter, "notifyDataSetChanged");
+                    }
+                }
+            } catch (Throwable failure) { trace("restore-failed", failure.getClass().getSimpleName()); }
+            fragment = adapter = null;
+            page = null;
+            projection = null;
+            titles.clear();
+            query = "";
+        }
+
         final ActivityState owner;
         final FrameLayout row;
         final View inner;
         final View touchGuard;
         final EditText editor;
-        final int nativeMargin;
+        final int nativeMargin, nativeVisibility;
         final WeakHashMap<TextView, NativeTextState> nativeText = new WeakHashMap<>();
         ViewTreeObserver.OnPreDrawListener placeholderGuard;
 
@@ -656,6 +607,7 @@ final class HomeInlineSearch {
             this.inner = inner;
             this.touchGuard = new View(row.getContext());
             this.editor = new EditText(row.getContext());
+            this.nativeVisibility = row.getVisibility();
             this.nativeMargin = row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
                     ? ((ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin : 0;
         }
@@ -673,7 +625,7 @@ final class HomeInlineSearch {
             editor.setVisibility(View.GONE);
             touchGuard.setClickable(true);
             touchGuard.setContentDescription("Search conversations");
-            touchGuard.setOnClickListener(v -> focus(editor));
+            touchGuard.setOnClickListener(v -> focus(this));
             // This layer sits above WhatsApp's native search click targets, preventing the
             // SearchFragment transition while leaving the native glass pill underneath.
             row.addView(touchGuard, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
@@ -685,7 +637,7 @@ final class HomeInlineSearch {
                 }
                 @Override public void afterTextChanged(Editable s) { }
             });
-            row.setOnClickListener(v -> focus(editor));
+
             if (row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
                 lp.topMargin = nativeMargin + dp(row.getContext(), SEARCH_GAP_DP);
@@ -694,34 +646,53 @@ final class HomeInlineSearch {
             row.setVisibility(View.GONE);
         }
 
+        void reserveIcons(View view, int origin, int[] span) {
+            if (view.getVisibility() != View.VISIBLE || view == editor || view == touchGuard) return;
+            if (view instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) reserveIcons(group.getChildAt(i), origin, span);
+            } else if (view instanceof android.widget.ImageView && view.getWidth() > 0) {
+                int[] location = new int[2];
+                view.getLocationInWindow(location);
+                int x = location[0] - origin;
+                int gap = dp(row.getContext(), 6);
+                if (2 * x + view.getWidth() < inner.getWidth()) span[0] = Math.max(span[0], x + view.getWidth() + gap);
+                else span[1] = Math.min(span[1], x - gap);
+            }
+        }
+
         void positionEditor() {
             if (inner.getWidth() == 0 || inner.getHeight() == 0) return;
             int[] origin = new int[2];
             int[] innerPosition = new int[2];
             row.getLocationInWindow(origin);
             inner.getLocationInWindow(innerPosition);
-            int start = dp(row.getContext(), 54);
-            int end = dp(row.getContext(), 36);
-            int available = inner.getWidth() - start - end;
+            int inset = dp(row.getContext(), 12);
+            int[] span = {Math.max(inset, inner.getPaddingLeft()),
+                    inner.getWidth() - Math.max(inset, inner.getPaddingRight())};
+            reserveIcons(inner, innerPosition[0], span);
+            int available = span[1] - span[0];
             if (available <= 0) return;
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) editor.getLayoutParams();
-            int left = innerPosition[0] - origin[0] + start;
-            int top = innerPosition[1] - origin[1];
+            boolean rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int offset = innerPosition[0] - origin[0];
+            int guardStart = (rtl ? row.getWidth() - offset - inner.getWidth() : offset) - row.getPaddingStart();
+            int left = guardStart + (rtl ? inner.getWidth() - span[1] : span[0]);
+            int top = innerPosition[1] - origin[1] - row.getPaddingTop();
             if (lp.width != available || lp.height != inner.getHeight()
-                    || lp.leftMargin != left || lp.topMargin != top) {
+                    || lp.getMarginStart() != left || lp.topMargin != top) {
                 lp.width = available;
                 lp.height = inner.getHeight();
-                lp.leftMargin = left;
+                lp.setMarginStart(left);
                 lp.topMargin = top;
                 editor.setLayoutParams(lp);
             }
             FrameLayout.LayoutParams guard = (FrameLayout.LayoutParams) touchGuard.getLayoutParams();
-            int guardLeft = innerPosition[0] - origin[0];
+            int guardLeft = guardStart;
             if (guard.width != inner.getWidth() || guard.height != inner.getHeight()
-                    || guard.leftMargin != guardLeft || guard.topMargin != top) {
+                    || guard.getMarginStart() != guardLeft || guard.topMargin != top) {
                 guard.width = inner.getWidth();
                 guard.height = inner.getHeight();
-                guard.leftMargin = guardLeft;
+                guard.setMarginStart(guardLeft);
                 guard.topMargin = top;
                 touchGuard.setLayoutParams(guard);
             }
@@ -731,7 +702,8 @@ final class HomeInlineSearch {
             hideNativePlaceholders();
             if (placeholderGuard != null) return;
             placeholderGuard = () -> {
-                if (row.getVisibility() == View.VISIBLE) hideNativePlaceholders();
+                if (owner.active == this) observe();
+                if (owner.active == this && row.getVisibility() == View.VISIBLE) hideNativePlaceholders();
                 return true;
             };
             row.getViewTreeObserver().addOnPreDrawListener(placeholderGuard);
@@ -791,6 +763,7 @@ final class HomeInlineSearch {
             row.animate().cancel();
             stopPlaceholderGuard();
             restoreNativePlaceholders();
+            row.setVisibility(nativeVisibility);
             row.removeView(editor);
             row.removeView(touchGuard);
             if (row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
