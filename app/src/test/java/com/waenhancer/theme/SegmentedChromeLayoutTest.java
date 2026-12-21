@@ -80,7 +80,9 @@ public class SegmentedChromeLayoutTest {
         assertNotNull(c);
         assertEquals(pill[0], c.text[0]);
         assertTrue(c.text[2] <= c.circles[0][0] - GAP);
-        assertTrue(c.circles[1][0] >= c.circles[0][2] + GAP - 1);
+        assertTrue(c.circles[1][0] >= c.circles[0][2]);
+        assertEquals(666, (c.circles[0][0] + c.circles[0][2]) / 2);
+        assertEquals(795, (c.circles[1][0] + c.circles[1][2]) / 2);
         for (int[] circle : c.circles) assertEquals(circle[2] - circle[0], circle[3] - circle[1]);
     }
 
@@ -170,6 +172,42 @@ public class SegmentedChromeLayoutTest {
             SegmentedChromeLayout.integrateAttachment(transitioning, rtl);
             assertNull(transitioning.circles[0]);
             assertNull(transitioning.circles[1]);
+        }
+    }
+
+    @Test public void replacementClockReversesWithoutJumping() {
+        SegmentedChromeLayout.Motion m = new SegmentedChromeLayout.Motion();
+        assertEquals(.75f, m.sample(1, true, .75f), .001f);
+        assertEquals(.75f, m.sample(2, false, 0f), .001f);
+        assertEquals(.375f, m.sample(2, false, .5f), .001f);
+        assertEquals(.375f, m.sample(3, true, 0f), .001f);
+        assertEquals(1f, m.sample(3, true, 1f), .001f);
+        m.reset();
+        assertEquals(1f, m.sample(4, false, 0f), .001f);
+    }
+
+    @Test public void nativeDiameterAndContinuousMergeAreMirrored() {
+        for (boolean rtl : new boolean[]{false,true}) {
+            int prev = 0;
+            for (int i = 0; i <= 100; i++) {
+                int[] p = {18,12,900,180}, a = {594,24,738,168}, b = {738,24,882,168};
+                if (rtl) {
+                    p = SegmentedChromeLayout.mirror(p,W);
+                    a = SegmentedChromeLayout.mirror(a,W);
+                    b = SegmentedChromeLayout.mirror(b,W);
+                }
+                SegmentedChromeLayout.Composer c = SegmentedChromeLayout.composer(W,p,new int[][]{a,b},GAP,2.75f,rtl,132);
+                assertNotNull(c);
+                SegmentedChromeLayout.animateComposer(c,i / 100f,rtl);
+                int width = c.text[2] - c.text[0];
+                assertEquals(132,c.text[3] - c.text[1]);
+                assertTrue(width >= prev && (i == 0 || width - prev <= 5));
+                prev = width;
+                if (i == 100) {
+                    assertNull(c.circles[0]);
+                    assertNull(c.circles[1]);
+                }
+            }
         }
     }
 }
