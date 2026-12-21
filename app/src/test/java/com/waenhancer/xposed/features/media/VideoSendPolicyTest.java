@@ -42,6 +42,10 @@ public class VideoSendPolicyTest {
         assertEquals(15_186_327, VideoSendPolicy.videoBitrateBps(160, 85_710));
         assertEquals(0, VideoSendPolicy.videoBitrateBps(160, 1_500_000));
         assertEquals(0, VideoSendPolicy.videoBitrateBps(Integer.MAX_VALUE, 1));
+        assertEquals(VideoSendPolicy.BudgetStatus.INFEASIBLE, VideoSendPolicy.budget(160, 1_500_000).status());
+        assertEquals(VideoSendPolicy.BudgetStatus.INVALID, VideoSendPolicy.budget(160, 0).status());
+        assertEquals(VideoSendPolicy.BudgetStatus.FEASIBLE, VideoSendPolicy.budget(160, 1_133_908).status());
+        assertEquals(VideoSendPolicy.BudgetStatus.INFEASIBLE, VideoSendPolicy.budget(160, 1_133_909).status());
     }
 
     @Test public void independentConcurrentCalculationsDoNotShareABudget() throws Exception {

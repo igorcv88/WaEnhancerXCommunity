@@ -39,17 +39,24 @@ final class VideoSendPolicy {
         return fullMs > startMs ? fullMs - startMs : 0;
     }
 
-    /** Estimated delivered video bitrate; 0 if the duration is unknown or the minimum cannot fit. */
-    static int videoBitrateBps(int budgetMib, long durationMs) {
+    enum BudgetStatus { FEASIBLE, INVALID, INFEASIBLE }
+    record Budget(BudgetStatus status, int videoBps) {}
+
+    /** Estimated delivered video bitrate, with invalid inputs distinct from an infeasible floor. */
+    static Budget budget(int budgetMib, long durationMs) {
         if (budgetMib <= 0 || budgetMib > 1800 || durationMs <= 0
-                || durationMs > 24L * 3600_000L) return 0;
+                || durationMs > 24L * 3600_000L) return new Budget(BudgetStatus.INVALID, 0);
         long bytes = (long) budgetMib * 1_048_576L;
         // Keep the multiplication in long and reserve 2% before audio. Bounds above and the
         // slider bounds keep this product below Long.MAX_VALUE.
         long totalBps = bytes * 8L * 98L * 10L / durationMs;
         long video = totalBps - AUDIO_RESERVE_BPS;
-        if (video < MIN_VIDEO_BPS) return 0;
-        return (int) Math.min(MAX_VIDEO_BPS, video);
+        if (video < MIN_VIDEO_BPS) return new Budget(BudgetStatus.INFEASIBLE, 0);
+        return new Budget(BudgetStatus.FEASIBLE, (int) Math.min(MAX_VIDEO_BPS, video));
+    }
+
+    static int videoBitrateBps(int budgetMib, long durationMs) {
+        return budget(budgetMib, durationMs).videoBps();
     }
 
     /** Raw-upload size check ({@code fileBytes / 1e6 > limit}): the budget in decimal MB. */

@@ -2,11 +2,13 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
-## PR #191 R7 video fixtures — 2026-12-21
+## PR #191 R7 partial implementation — 2026-12-21
 
-- Added synthetic policy fixtures for the three 72001 budgets, the simulated 180 MiB case, the adjacent-millisecond UHD threshold, long-duration floor and concurrent independent calculations. These reproduce policy values, not encoded output or delivery. The historical floor assertion must change when V1b introduces an explicit infeasible result; it is not an acceptance requirement.
-- Local Gradle test/lint/assemble could not start: the Gradle 8.14.5 distribution is unavailable and network access is blocked. This environment also has no `javac` or Android SDK. CI and physical validation remain required.
-- R7 remains incomplete: V1b, the conditional V1c/V1d/V2 work, search S1–S3 and composer C1–C3 have not been implemented. S03 and C01–C03 device evidence remains absent; do not treat these fixtures as a fix for those features. Continue on this branch without replacing later work.
+- Synthetic policy fixtures cover 72001 budgets, simulated 180 MiB, the adjacent-millisecond UHD threshold, the floor and concurrent independent calculations. They reproduce policy values, not encoded output or delivery.
+- The budget calculation uses bounded long arithmetic and reports invalid and infeasible inputs separately. If the minimum exceeds the estimate, `VerifiedSendSpec` skips its mutation and logs the result; **this does not restore an unmodified native route**, because other profile, editor and encoder hooks may still run. The editor must not be shortened, and an explicit end-to-end fallback remains to be designed and tested. Budget strings now say estimated MiB.
+- Search now ignores inactive editors and invalidates stale posted refreshes. This is not the R7 source/session/publication architecture: the global source/filter hooks, all-pager refresh, native model ownership, tab isolation, headers and UI lifecycle remain to be addressed.
+- Footer fingerprint now samples attach/camera and the active animation clock. This can cause extra footer sync work during motion; C1 geometry, C2 state/transition integration and C3 performance validation remain open. No optics or capture feature was disabled.
+- V1c remains conditional on an equal-budget perceptual comparison; no new resolution rule was promoted. V1d compensation and V2 codec/retry decisions remain conditional on the evidence in R7. S03 and C01–C03 device evidence is absent. CI and device tests are required. Preserve these changes and continue the remaining R7 units on this PR.
 
 ## PR #191 sync with master (2026-12-21)
 
