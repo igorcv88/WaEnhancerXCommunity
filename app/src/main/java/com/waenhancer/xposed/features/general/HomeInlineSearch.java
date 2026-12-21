@@ -814,7 +814,19 @@ final class HomeInlineSearch {
     private void registerBack(ActivityState state) {
         if (Build.VERSION.SDK_INT < 33 || state.back != null) return;
         try {
-            state.back = () -> collapse(state, true);
+            state.back = () -> {
+                SearchRow active = state.active;
+                android.view.WindowInsets insets = active == null ? null : active.editor.getRootWindowInsets();
+                if (active != null && insets != null
+                        && insets.isVisible(android.view.WindowInsets.Type.ime())) {
+                    InputMethodManager keyboard = (InputMethodManager) state.activity
+                            .getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (keyboard != null) keyboard.hideSoftInputFromWindow(active.editor.getWindowToken(), 0);
+                    else collapse(state, true);
+                } else {
+                    collapse(state, true);
+                }
+            };
             state.activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, state.back);
         } catch (Throwable ignored) { state.back = null; }
