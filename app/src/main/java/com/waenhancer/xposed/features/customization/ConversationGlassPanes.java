@@ -1018,7 +1018,16 @@ final class ConversationGlassPanes {
             split = SegmentedChromeLayout.composer(footer.getWidth(), new int[]{p.left, p.top, p.right, p.bottom},
                     buttons, Math.round(CHROME_GAP_DP * d), d,
                     rtl);
-            if (split != null) SegmentedChromeLayout.followComposer(split, progress, rtl);
+            if (split != null) {
+                SegmentedChromeLayout.followComposer(split, progress, rtl);
+                View editor = findById(input, "entry");
+                if (!(editor instanceof android.widget.EditText)) editor = input.findFocus();
+                boolean typingWithoutCamera = buttons[1] == null && editor instanceof android.widget.EditText
+                        && ((android.widget.EditText) editor).length() > 0;
+                if (progress >= 1f || typingWithoutCamera) {
+                    SegmentedChromeLayout.integrateAttachment(split, rtl);
+                }
+            }
         }
         if (split == null) {
             unsplitComposer(screen, d);
@@ -2206,9 +2215,10 @@ final class ConversationGlassPanes {
             View camera = findById(input, "camera_btn");
             hash = mix(hash, screen, attach);
             hash = mix(hash, screen, camera);
-            View focused = input.findFocus();
-            if (focused instanceof android.widget.EditText) {
-                hash = 31 * hash + (((android.widget.EditText) focused).length() == 0 ? 0 : 1);
+            View editor = findById(input, "entry");
+            if (!(editor instanceof android.widget.EditText)) editor = input.findFocus();
+            if (editor instanceof android.widget.EditText) {
+                hash = 31 * hash + (((android.widget.EditText) editor).length() == 0 ? 0 : 1);
             }
             // Legacy View animations may leave layout and property translation unchanged.
             // Advance the sample only while an observed host animation is active.

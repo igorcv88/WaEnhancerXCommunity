@@ -139,4 +139,24 @@ public class SegmentedChromeLayoutTest {
         assertEquals(144, c.circles[0][1]);
         assertEquals(144, c.circles[0][2] - c.circles[0][0]);
     }
+
+    @Test
+    public void attachmentIsIntegratedAfterCameraDisappearsInBothDirections() {
+        for (boolean rtl : new boolean[]{false, true}) {
+            int[] pill = {18, 12, 900, 180}, attach = {738, 24, 882, 168};
+            if (rtl) {
+                pill = SegmentedChromeLayout.mirror(pill, W);
+                attach = SegmentedChromeLayout.mirror(attach, W);
+            }
+            SegmentedChromeLayout.Composer c = SegmentedChromeLayout.composer(W, pill,
+                    new int[][]{attach, null}, GAP, D, rtl);
+            assertNotNull(c);
+            int edge = rtl ? c.circles[0][0] : c.circles[0][2];
+            SegmentedChromeLayout.integrateAttachment(c, rtl);
+            assertNull(c.circles[0]);
+            assertTrue(rtl ? c.text[0] <= edge : c.text[2] >= edge);
+            SegmentedChromeLayout.integrateAttachment(c, rtl);
+            assertEquals(edge, rtl ? c.text[0] : c.text[2]);
+        }
+    }
 }

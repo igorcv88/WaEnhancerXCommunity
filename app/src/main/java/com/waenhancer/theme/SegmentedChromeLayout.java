@@ -183,6 +183,15 @@ public final class SegmentedChromeLayout {
         camera[3] -= shrink - shrink / 2;
     }
 
+    /** Finish the typing state with the attachment inside the text capsule. */
+    public static void integrateAttachment(Composer c, boolean rtl) {
+        if (c == null || c.circles.length == 0 || c.circles[0] == null) return;
+        int[] attach = c.circles[0];
+        if (rtl) c.text[0] = Math.min(c.text[0], attach[0]);
+        else c.text[2] = Math.max(c.text[2], attach[2]);
+        c.circles[0] = null;
+    }
+
     static int[] mirror(int[] r, int width) {
         return r == null ? null : new int[]{width - r[2], r[1], width - r[0], r[3]};
     }
