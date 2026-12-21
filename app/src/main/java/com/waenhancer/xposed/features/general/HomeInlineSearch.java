@@ -79,6 +79,8 @@ final class HomeInlineSearch {
     private final Map<String, String> titleCache = new ConcurrentHashMap<>();
     private volatile String query = "";
     private Runnable pendingFilter;
+    private long queryGeneration;
+    private ActivityState searchOwner;
 
     HomeInlineSearch(ClassLoader loader) {
         this.loader = loader;
@@ -387,7 +389,7 @@ final class HomeInlineSearch {
             if (state.rows.containsKey(nativeRow) || !(nativeRow instanceof FrameLayout)) continue;
             View inner = nativeRow.findViewById(innerId);
             if (inner == null || !inner.isAttachedToWindow()) continue;
-            SearchRow row = new SearchRow((FrameLayout) nativeRow, inner);
+            SearchRow row = new SearchRow(state, (FrameLayout) nativeRow, inner);
             state.rows.put(nativeRow, row);
             row.configure();
             trace("pill-bound", "nativeTextCount=" + row.countNativeText());
@@ -430,10 +432,12 @@ final class HomeInlineSearch {
         }
         SearchRow target = visibleRow(state);
         if (target == null) return false;
+        if (searchOwner != null && searchOwner != state) collapse(searchOwner, false);
         state.lastActionAt = now;
         trace("icon-toggle", "state=open");
         titleCache.clear();
         state.active = target;
+        searchOwner = state;
         target.row.animate().cancel();
         target.row.setVisibility(View.VISIBLE);
         target.positionEditor();
@@ -477,6 +481,11 @@ final class HomeInlineSearch {
         SearchRow target = state.active;
         if (target == null) return;
         state.active = null;
+        // Inactive editors must not write global search state, including when cleared below.
+        if (searchOwner == state) {
+            searchOwner = null;
+            updateQuery("");
+        }
         unregisterBack(state);
         InputMethodManager keyboard = (InputMethodManager) state.activity
                 .getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -503,8 +512,10 @@ final class HomeInlineSearch {
 
     private void updateQuery(String value) {
         query = value == null ? "" : value;
+        long generation = ++queryGeneration;
         if (pendingFilter != null) main.removeCallbacks(pendingFilter);
         pendingFilter = () -> {
+            if (generation != queryGeneration) return;
             Map<Filter, CharSequence> snapshot;
             synchronized (filters) { snapshot = new HashMap<>(filters); }
             trace("query-refresh", "queryLength=" + query.length() + " filterCount=" + snapshot.size());
@@ -512,13 +523,13 @@ final class HomeInlineSearch {
                 try { item.getKey().filter(item.getValue()); }
                 catch (Throwable ignored) { /* Unknown native filter: leave its list intact. */ }
             }
-            refreshHomeListAdapters();
+            refreshHomeListAdapters(generation);
         };
         main.postDelayed(pendingFilter, QUERY_DEBOUNCE_MS);
     }
 
     /** Rebind WhatsApp's own row adapter; the source hook decides the visible data. */
-    private void refreshHomeListAdapters() {
+    private void refreshHomeListAdapters(long generation) {
         if (listId <= 0) {
             trace("home-list-refresh", "idUnavailable=true");
             return;
@@ -537,7 +548,7 @@ final class HomeInlineSearch {
                 if (adapter == null) continue;
                 adapters++;
                 list.post(() -> {
-                    if (list.isAttachedToWindow() && list.getAdapter() == adapter) {
+                    if (generation == queryGeneration && list.isAttachedToWindow() && list.getAdapter() == adapter) {
                         try { adapter.notifyDataSetChanged(); }
                         catch (RuntimeException error) {
                             trace("home-list-refresh-error", "type=" + error.getClass().getName());
@@ -630,6 +641,7 @@ final class HomeInlineSearch {
     }
 
     private final class SearchRow {
+        final ActivityState owner;
         final FrameLayout row;
         final View inner;
         final View touchGuard;
@@ -638,7 +650,8 @@ final class HomeInlineSearch {
         final WeakHashMap<TextView, NativeTextState> nativeText = new WeakHashMap<>();
         ViewTreeObserver.OnPreDrawListener placeholderGuard;
 
-        SearchRow(FrameLayout row, View inner) {
+        SearchRow(ActivityState owner, FrameLayout row, View inner) {
+            this.owner = owner;
             this.row = row;
             this.inner = inner;
             this.touchGuard = new View(row.getContext());
@@ -668,7 +681,7 @@ final class HomeInlineSearch {
             editor.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    updateQuery(s.toString());
+                    if (searchOwner == owner && owner.active == SearchRow.this) updateQuery(s.toString());
                 }
                 @Override public void afterTextChanged(Editable s) { }
             });
