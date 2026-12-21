@@ -9,7 +9,9 @@ final class InlineProjection {
     private List<?> nativeRows;
     private List<?> projected;
     private List<?> snapshot;
-    private long generation;
+    private volatile long generation;
+
+    List<?> source() { return snapshot; }
 
     InlineProjection(List<?> rows) { replace(rows); }
 

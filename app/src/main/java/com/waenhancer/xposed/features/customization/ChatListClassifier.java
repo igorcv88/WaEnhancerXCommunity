@@ -13,7 +13,7 @@ import java.lang.reflect.Modifier;
  * non-JID chat-info object and {@code A01} the JID, and reading {@code A00} first kept every such
  * row in both tabs.</p>
  */
-final class ChatListClassifier {
+public final class ChatListClassifier {
     private ChatListClassifier() {}
 
     /** @return true when the row stays in the tab; rows without a readable chat stay in both. */
@@ -24,7 +24,7 @@ final class ChatListClassifier {
         return "s.whatsapp.net".equals(server) || "lid".equals(server);
     }
 
-    static Object jidOf(Object chat) {
+    public static Object jidOf(Object chat) {
         if (chat == null) return null;
         Method getJid = noArg(chat.getClass(), "getJid");
         if (getJid != null) {

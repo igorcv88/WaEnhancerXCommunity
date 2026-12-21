@@ -37,6 +37,10 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import com.waenhancer.xposed.features.customization.ChatListClassifier;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -67,6 +71,8 @@ final class HomeInlineSearch {
     private final int menuId;
     private final AtomicInteger traceBudget = new AtomicInteger(80);
     private final Map<Object, Boolean> fragments = Collections.synchronizedMap(new WeakHashMap<>());
+    private final ExecutorService lookup = Executors.newSingleThreadExecutor();
+    private Method updateRows, updateEmpty;
     private Field rowsField, adapterField, rootField;
     private ActivityState searchOwner;
 
@@ -90,12 +96,21 @@ final class HomeInlineSearch {
             rootField = XposedHelpers.findField(loader.loadClass("androidx.fragment.app.Fragment"), "A0B");
             if (!List.class.isAssignableFrom(rowsField.getType())
                     || !View.class.isAssignableFrom(rootField.getType())) return false;
-            // SeparateGroup owns classification. Observe identity only, never rewrite A31 or KaO.
-            XposedBridge.hookMethod(source, new XC_MethodHook() {
+            // SeparateGroup is the only A31 classifier. A2T creates the bound page. The
+            // producer commits its classified rows to A0b, sometimes via an ArrayList copy.
+            updateRows = fragment.getDeclaredMethod("A0y", fragment);
+            updateEmpty = fragment.getDeclaredMethod("A0V", fragment);
+            updateRows.setAccessible(true);
+            updateEmpty.setAccessible(true);
+            Method createPage = null;
+            for (Method m : fragment.getDeclaredMethods()) {
+                if (m.getName().equals("A2T") && View.class.isAssignableFrom(m.getReturnType())
+                        && !Modifier.isStatic(m.getModifiers())) createPage = m;
+            }
+            if (createPage == null) return false;
+            XposedBridge.hookMethod(createPage, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (!param.hasThrowable() && param.getResult() instanceof List<?>) {
-                        fragments.put(param.thisObject, Boolean.TRUE);
-                    }
+                    if (!param.hasThrowable()) fragments.put(param.thisObject, Boolean.TRUE);
                 }
             });
             Class<?> home = WppCore.getHomeActivityClass(loader);
@@ -365,6 +380,7 @@ final class HomeInlineSearch {
                 View root = (View) rootField.get(fragment);
                 Object adapter = adapterField.get(fragment);
                 if (root == null || adapter == null || !currentPage(root, state)) continue;
+                if (nativeSearch(adapter)) continue;
                 state.mounting = true;
                 View list = listId > 0 ? root.findViewById(listId) : null;
                 if (!bound(list, adapter) && !containsAdapter(root, adapter, 0)) continue;
@@ -378,6 +394,13 @@ final class HomeInlineSearch {
             } catch (Throwable ignored) { /* A different page can coexist in the pager. */ }
         }
         return null;
+    }
+
+    private static boolean nativeSearch(Object adapter) {
+        Object filter = XposedHelpers.callMethod(adapter, "AwO");
+        if (filter == null) return false;
+        Object constraint = XposedHelpers.getObjectField(filter, "A01");
+        return constraint instanceof CharSequence text && text.length() != 0;
     }
 
     private static boolean bound(View view, Object adapter) {
@@ -444,26 +467,6 @@ final class HomeInlineSearch {
         }
     }
 
-    private static Object chatJid(Object row) {
-        if (row == null) return null;
-        try {
-            Object jid = XposedHelpers.callMethod(row, "getJid");
-            if (jid != null) return jid;
-        } catch (Throwable ignored) { /* Legacy rows expose a field instead. */ }
-        if (XposedHelpers.findMethodExactIfExists(row.getClass(), "getRawString") != null) {
-            return row;
-        }
-        for (String name : new String[]{"A00", "A01"}) {
-            try {
-                Object jid = XposedHelpers.getObjectField(row, name);
-                if (jid != null && XposedHelpers.findMethodExactIfExists(jid.getClass(), "getRawString") != null) {
-                    return jid;
-                }
-            } catch (Throwable ignored) { }
-        }
-        return null;
-    }
-
     private static boolean matches(Object jid, String requested, Map<String, String> titles) {
         try {
             Object raw = XposedHelpers.callMethod(jid, "getRawString");
@@ -472,7 +475,11 @@ final class HomeInlineSearch {
             String title = titles.get(rawJid);
             if (title == null) {
                 FMessageWpp.UserJid user = new FMessageWpp.UserJid(jid);
-                title = WppCore.getContactName(user);
+                if (rawJid.endsWith("@g.us") || rawJid.endsWith("@broadcast")) {
+                    WaContactWpp chat = WaContactWpp.getWaContactFromJid(user);
+                    if (chat != null) title = chat.getDisplayName();
+                }
+                if (title == null || title.isEmpty()) title = WppCore.getContactName(user);
                 if (title.isEmpty() || "Whatsapp Contact".equals(title)) {
                     WaContactWpp contact = WaContactWpp.getWaContactFromJid(user);
                     if (contact != null && contact.getDisplayName() != null) title = contact.getDisplayName();
@@ -515,7 +522,7 @@ final class HomeInlineSearch {
         InlineProjection projection;
         Runnable pending;
         String query = "";
-        final Map<String, String> titles = new HashMap<>();
+        Map<String, String> titles = new HashMap<>();
 
         void updateQuery(String value) {
             if (projection == null) return;
@@ -537,8 +544,9 @@ final class HomeInlineSearch {
             if (!attached()) { collapse(owner, false); return; }
             try {
                 if (rowsField.get(fragment) instanceof List<?> rows && !projection.owns(rows)) {
+                    if (nativeSearch(adapter)) { collapse(owner, false); return; }
                     projection.replace(rows);
-                    titles.clear();
+                    titles = new HashMap<>();
                     if (!query.isEmpty()) {
                         if (pending != null) main.removeCallbacks(pending);
                         publish(projection.edit());
@@ -548,6 +556,36 @@ final class HomeInlineSearch {
         }
 
         void publish(long ticket) {
+            InlineProjection session = projection;
+            if (owner.active != this || session == null || !session.current(ticket)) return;
+            String requested = query;
+            if (requested.isEmpty()) {
+                commit(session, ticket, null);
+                return;
+            }
+            List<?> snapshot = session.source();
+            Map<String, String> index = titles; // confined to the single lookup worker
+            lookup.execute(() -> {
+                IdentityHashMap<Object, Boolean> hits = new IdentityHashMap<>();
+                for (Object item : snapshot) {
+                    if (!session.current(ticket)) return;
+                    Object jid = ChatListClassifier.jidOf(item);
+                    if (jid != null && matches(jid, requested, index)) hits.put(item, Boolean.TRUE);
+                }
+                main.post(() -> commit(session, ticket, hits));
+            });
+        }
+
+        void notifyRows() {
+            try { updateRows.invoke(null, fragment); }
+            catch (Throwable error) { trace("row-state", error.getClass().getSimpleName()); }
+            XposedHelpers.callMethod(adapter, "notifyDataSetChanged");
+            try { updateEmpty.invoke(null, fragment); }
+            catch (Throwable error) { trace("empty-state", error.getClass().getSimpleName()); }
+        }
+
+        void commit(InlineProjection session, long ticket, IdentityHashMap<Object, Boolean> hits) {
+            if (session != projection) return;
             if (owner.active != this || projection == null || !projection.current(ticket)) return;
             if (!attached()) { collapse(owner, false); return; }
             try {
@@ -555,15 +593,16 @@ final class HomeInlineSearch {
                 if (rows == null) return;
                 if (!projection.owns(rows)) { observe(); return; }
                 String requested = query;
-                List<?> result = projection.project(ticket, rows, requested.isEmpty() ? null : item -> {
-                    Object jid = chatJid(item);
-                    return jid != null && matches(jid, requested, titles);
-                });
+                if (nativeSearch(adapter)) { collapse(owner, false); return; }
+                List<?> result = projection.project(ticket, rows, hits == null ? null : hits::containsKey);
                 if (result == null || rowsField.get(fragment) != rows || !projection.current(ticket)) return;
                 if (result != rows) {
                     rowsField.set(fragment, result);
-                    try { XposedHelpers.callMethod(adapter, "notifyDataSetChanged"); }
-                    catch (Throwable error) { rowsField.set(fragment, rows); throw error; }
+                    try { notifyRows(); }
+                    catch (Throwable error) {
+                        if (rowsField.get(fragment) == result) rowsField.set(fragment, projection.restore(result));
+                        throw error;
+                    }
                 }
                 trace("projection", "queryLength=" + requested.length() + " rows=" + result.size()
                         + " generation=" + ticket);
@@ -581,14 +620,14 @@ final class HomeInlineSearch {
                     List<?> restored = projection.restore(rows);
                     if (restored != rows) {
                         rowsField.set(fragment, restored);
-                        if (adapterField.get(fragment) == adapter) XposedHelpers.callMethod(adapter, "notifyDataSetChanged");
+                        if (adapterField.get(fragment) == adapter && page.isAttachedToWindow()) notifyRows();
                     }
                 }
             } catch (Throwable failure) { trace("restore-failed", failure.getClass().getSimpleName()); }
             fragment = adapter = null;
             page = null;
             projection = null;
-            titles.clear();
+            titles = new HashMap<>();
             query = "";
         }
 
