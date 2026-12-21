@@ -49,7 +49,7 @@ final class VerifiedSendSpec {
     }
 
     static void install(HookTransaction tx, ClassLoader loader, Class<?> spec, int budgetMib,
-                        boolean realResolution, boolean maxFps) throws Exception {
+                        boolean realResolution, boolean maxFps, boolean uhdTrial) throws Exception {
         Field limit = VerifiedVideoFrameRate.field(spec, "A02", int.class);
         Field bitrate = VerifiedVideoFrameRate.field(spec, "A03", int.class);
         Field edge = VerifiedVideoFrameRate.field(spec, "A04", int.class);
@@ -117,7 +117,7 @@ final class VerifiedSendSpec {
                     long srcBps = 0;
                     try { srcBps = (int) sourceBitrate.invoke(null, m); } catch (Throwable ignored) { }
                     int fps = maxFps ? VerifiedVideoFrameRate.targetFps((Integer) sourceFps.get(s)) : 30;
-                    int newEdge = VideoSendPolicy.maxEdge(w, h, videoBps, srcBps, fps, realResolution, support);
+                    int newEdge = VideoSendPolicy.maxEdge(w, h, videoBps, srcBps, fps, realResolution, support, uhdTrial);
 
                     String before = "limit=" + limit.getInt(s) + " edge=" + edge.getInt(s)
                             + " short=" + shortEdge.getInt(s) + " bitrate=" + bitrate.getInt(s)
@@ -269,10 +269,11 @@ final class VerifiedSendSpec {
         });
     }
 
-    /** Diagnostic: the size {@code Ru1.A05} derives from the edge, short edge and 2160p switch. */
+    /** Associate the selected job with the size {@code Ru1.A05} derives from the edge, short edge and 2160p switch. */
     private static void installResolutionProbe(HookTransaction tx, ClassLoader loader,
-            ThreadLocal<ArrayDeque<Boolean>> processing, VideoSendPolicy.Decisions ownedParams) {
-        try {
+            ThreadLocal<ArrayDeque<Boolean>> processing, VideoSendPolicy.Decisions ownedParams) throws Exception {
+        boolean installed = false;
+        {
             Class<?> resolver = Class.forName(host("Ru1"), false, loader);
             Class<?> params = Class.forName(host("RlA"), false, loader);
             Field w = VerifiedVideoFrameRate.field(params, "A0C", int.class);
@@ -284,17 +285,16 @@ final class VerifiedSendSpec {
                         Object r = param.getResult();
                         if (param.hasThrowable() || r == null) return;
                         var stack = processing.get();
-                    if (stack != null && !stack.isEmpty()) ownedParams.put(r, stack.peek() ? 1 : 0);
-                    log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
+                        ownedParams.put(r, stack != null && !stack.isEmpty() && stack.peek() ? 1 : 0);
+                        log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
                                 + param.args[5] + " edge=" + param.args[6] + " short=" + param.args[7]
                                 + " 2160p=" + param.args[8] + " -> " + w.getInt(r) + "x" + h.getInt(r));
                     }
                 });
+                installed = true;
             }
-        } catch (Throwable unavailable) {
-            XposedBridge.log("[WAEX] MediaQuality resolution probe unavailable: "
-                    + unavailable.getClass().getSimpleName());
         }
+        if (!installed) throw new NoSuchMethodException("Ru1.A05");
     }
 
     /** Hardware AVC encoder capabilities (the spec codec on this host); null-safe. */
@@ -302,7 +302,11 @@ final class VerifiedSendSpec {
         private volatile MediaCodecInfo.VideoCapabilities caps;
         private volatile boolean probed;
 
-        @Override public boolean supports(int width, int height, int fps) {
+        @Override public boolean confirmed(int width, int height, int fps) {
+            return supports(width, height, fps) && caps != null;
+        }
+
+        @Override public synchronized boolean supports(int width, int height, int fps) {
             if (!probed) {
                 probed = true;
                 try {

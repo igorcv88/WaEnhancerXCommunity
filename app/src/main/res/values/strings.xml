@@ -209,6 +209,8 @@
     <string name="enable_confirmation_to_send_sticker_sum">Show a dialog before sending the sticker</string>
     <string name="increase_video_size_limit">Estimated HD video size budget (MiB)</string>
     <string name="increase_video_size_limit_sum">Estimated size budget for HD video, in MiB (1 MiB = 1,048,576 bytes). Actual output can differ. Long clips may use a lower bitrate; the server can reject an upload.</string>
+    <string name="video_uhd_trial">Try UHD near the bitrate threshold</string>
+    <string name="video_uhd_trial_sum">Experimental. Compare UHD and Full HD at the same estimated size on supported encoders.</string>
     <string name="send_video_in_real_resolution">Send Video in Real Resolution</string>
     <string name="send_video_in_real_resolution_sum">Send Video in Real Resolution for status, group and chats</string>
     <string name="send_video_in_60fps">Send Video in 60fps</string>

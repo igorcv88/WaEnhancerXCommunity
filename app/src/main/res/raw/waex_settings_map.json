@@ -1271,6 +1271,15 @@
               "dep": "videoquality"
             },
             {
+              "key": "video_uhd_trial",
+              "type": "switch",
+              "value_type": "boolean",
+              "default": false,
+              "title": "Try UHD near the bitrate threshold",
+              "summary": "Experimental. Compare UHD and Full HD at the same estimated size on supported encoders.",
+              "dep": "video_real_resolution"
+            },
+            {
               "key": "video_maxfps",
               "type": "switch",
               "value_type": "boolean",

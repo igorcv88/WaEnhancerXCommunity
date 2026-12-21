@@ -96,6 +96,7 @@ final class VideoSendPolicy {
     /** Video encoder support for a displayed size at a frame rate. */
     interface Support {
         boolean supports(int width, int height, int fps);
+        default boolean confirmed(int width, int height, int fps) { return supports(width, height, fps); }
     }
 
     /**
@@ -104,6 +105,11 @@ final class VideoSendPolicy {
      */
     static int maxEdge(int width, int height, int videoBps, long sourceBps, int fps,
                        boolean realResolution, Support support) {
+        return maxEdge(width, height, videoBps, sourceBps, fps, realResolution, support, false);
+    }
+
+    static int maxEdge(int width, int height, int videoBps, long sourceBps, int fps,
+                       boolean realResolution, Support support, boolean uhdTrial) {
         int longEdge = Math.max(width, height);
         if (longEdge <= 0) return EDGE_1080P;
         if (realResolution && longEdge > EDGE_1080P && fps > 0) {
@@ -113,9 +119,9 @@ final class VideoSendPolicy {
             double bpp = delivered / ((double) w * h * fps);
             // In the uncertainty band of the mux estimate, prefer a supported full-size
             // source. Never spend the reserved bytes or increase the bitrate request.
-            boolean near = bpp >= MIN_BPP_2160P * CONTAINER_HEADROOM
+            boolean near = uhdTrial && bpp > 0 && bpp < MIN_BPP_2160P && bpp >= MIN_BPP_2160P * CONTAINER_HEADROOM
                     && sourceBps >= MIN_BPP_2160P * w * h * fps
-                    && longEdge <= EDGE_2160P && support != null;
+                    && longEdge <= EDGE_2160P && support != null && support.confirmed(w, h, fps);
             if ((bpp >= MIN_BPP_2160P || near) && (support == null || support.supports(w, h, fps))) {
                 return Math.min(longEdge, EDGE_2160P);
             }

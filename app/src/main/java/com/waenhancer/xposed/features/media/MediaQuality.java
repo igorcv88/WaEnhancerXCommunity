@@ -88,7 +88,8 @@ public class MediaQuality extends Feature {
                         // The tier profile above only feeds the picker and estimates; the encode
                         // reads the job's final spec, which this policy sets (see VerifiedSendSpec).
                         VerifiedSendSpec.install(profileHooks, classLoader, ProcessVideoQualityClass,
-                                limitMib, realResolution, prefs.getBoolean("video_maxfps", false));
+                                limitMib, realResolution, prefs.getBoolean("video_maxfps", false),
+                                prefs.getBoolean("video_uhd_trial", false));
                         video.adopt(profileHooks);
                         XposedBridge.log("[WAEX] MediaQuality verified HD profile installed limit="
                                 + limitMib + "MiB (native " + VerifiedVideoQuality.nativeLimitMb(limitMib)

@@ -72,6 +72,12 @@
             app:title="@string/send_video_in_real_resolution" />
 
         <rikka.material.preference.MaterialSwitchPreference
+            app:dependency="video_real_resolution"
+            app:key="video_uhd_trial"
+            app:summary="@string/video_uhd_trial_sum"
+            app:title="@string/video_uhd_trial" />
+
+        <rikka.material.preference.MaterialSwitchPreference
             app:dependency="videoquality"
             app:key="video_maxfps"
             app:summary="@string/send_video_in_60fps_sum"

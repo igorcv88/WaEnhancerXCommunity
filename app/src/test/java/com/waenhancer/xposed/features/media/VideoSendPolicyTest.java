@@ -35,14 +35,16 @@ public class VideoSendPolicyTest {
         assertEquals(24_883_481, before);
         assertEquals(24_883_004, after);
         assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, before, 119_944_357, 60, true, ANY));
-        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY, true));
     }
 
     @Test public void nearThresholdRequiresAHostCandidateWithoutIncreasingBudget() {
         int rate = VideoSendPolicy.videoBitrateBps(160, 52_801);
-        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, ANY));
-        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, UP_TO_1080P60));
-        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 0, 60, true, ANY));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, ANY));
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, ANY, true));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 119_944_357, 60, true, UP_TO_1080P60, true));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, rate, 0, 60, true, ANY, true));
         assertEquals(209_715_200L, VideoSendPolicy.budgetBytes(200));
         assertEquals(0, VideoSendPolicy.effectiveDurationMs(5000, 4500, 4200));
         assertEquals(500, VideoSendPolicy.effectiveDurationMs(5000, 4500, 5500));
