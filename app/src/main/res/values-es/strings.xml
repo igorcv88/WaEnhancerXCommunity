@@ -142,8 +142,8 @@
     <string name="default_color">Establezca el color #00000000 como color predeterminado</string>
     <string name="enable_confirmation_to_send_sticker">Confirmación antes de enviar un Sticker</string>
     <string name="enable_confirmation_to_send_sticker_sum">Mostrar un cuadro de diálogo antes de enviar un Sticker</string>
-    <string name="increase_video_size_limit">Presupuesto de tamaño del vídeo en HD (MB)</string>
-    <string name="increase_video_size_limit_sum">Archivo más grande que puede generar un envío en HD. Los vídeos largos reciben menos bitrate para caber; el vídeo nunca se recorta y los que ya caben conservan su calidad original. Valores por encima de unos 190 MB pueden ser rechazados por el servidor en cuentas sin subida en calidad original.</string>
+    <string name="increase_video_size_limit">Presupuesto estimado del vídeo HD (MiB)</string>
+    <string name="increase_video_size_limit_sum">Presupuesto estimado en MiB (1 MiB = 1.048.576 bytes). El tamaño final puede variar y el servidor puede rechazar el envío.</string>
     <string name="send_video_in_real_resolution">Enviar vídeo en resolución real</string>
     <string name="send_video_in_real_resolution_sum">Enviar vídeo en resolución real para el estado, grupo y chats</string>
     <string name="send_video_in_60fps">Enviar vídeo en 60 fps</string>

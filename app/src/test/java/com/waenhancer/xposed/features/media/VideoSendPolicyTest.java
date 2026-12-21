@@ -38,10 +38,10 @@ public class VideoSendPolicyTest {
         assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
     }
 
-    @Test public void longDurationCurrentlyHitsTheFloor() {
+    @Test public void longDurationReportsInfeasibleRatherThanExceedingBudget() {
         assertEquals(15_186_327, VideoSendPolicy.videoBitrateBps(160, 85_710));
-        // Historical behavior only: this floor exceeds the budget once audio is included.
-        assertEquals(1_000_000, VideoSendPolicy.videoBitrateBps(160, 1_500_000));
+        assertEquals(0, VideoSendPolicy.videoBitrateBps(160, 1_500_000));
+        assertEquals(0, VideoSendPolicy.videoBitrateBps(Integer.MAX_VALUE, 1));
     }
 
     @Test public void independentConcurrentCalculationsDoNotShareABudget() throws Exception {
@@ -74,7 +74,7 @@ public class VideoSendPolicyTest {
         for (int budget = 100; budget <= 1800; budget += 20) {
             for (long ms : new long[]{3_000, 15_000, 85_710, 180_000, 600_000}) {
                 int video = VideoSendPolicy.videoBitrateBps(budget, ms);
-                if (video == VideoSendPolicy.MIN_VIDEO_BPS || video == VideoSendPolicy.MAX_VIDEO_BPS) continue;
+                if (video == 0) continue;
                 double bytes = (video + VideoSendPolicy.AUDIO_RESERVE_BPS) * (ms / 1000.0) / 8.0;
                 assertTrue(budget + "/" + ms, bytes <= budget * 1048576.0);
             }

@@ -97,7 +97,7 @@ final class VerifiedSendSpec {
                     }
                     int videoBps = VideoSendPolicy.videoBitrateBps(budgetMib, ms);
                     if (videoBps <= 0) {
-                        log(path + " duration unknown, native spec kept");
+                        log(path + " duration invalid or minimum bitrate exceeds budget; current spec kept");
                         return;
                     }
                     int w = (int) width.invoke(m), h = (int) height.invoke(m);

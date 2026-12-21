@@ -142,8 +142,8 @@
     <string name="default_color">Définir la couleur #00000000 sur la couleur par défaut</string>
     <string name="enable_confirmation_to_send_sticker">Confirmation avant d\'envoyer l\'autocollant</string>
     <string name="enable_confirmation_to_send_sticker_sum">Afficher une boîte de dialogue avant d\'envoyer l\'autocollant</string>
-    <string name="increase_video_size_limit">Budget de taille des vidéos HD (Mo)</string>
-    <string name="increase_video_size_limit_sum">Plus gros fichier qu\'un envoi HD peut produire. Les vidéos longues reçoivent un débit plus faible pour tenir ; la vidéo n\'est jamais coupée et celles qui tiennent déjà gardent leur qualité d\'origine. Au-delà d\'environ 190 Mo, le serveur peut refuser l\'envoi sur les comptes sans envoi en qualité originale.</string>
+    <string name="increase_video_size_limit">Budget estimé de la vidéo HD (MiB)</string>
+    <string name="increase_video_size_limit_sum">Budget estimé en MiB (1 MiB = 1 048 576 octets). La taille finale peut varier et le serveur peut refuser l’envoi.</string>
     <string name="send_video_in_real_resolution">Envoyer une vidéo en résolution réelle</string>
     <string name="send_video_in_real_resolution_sum">Envoyer une vidéo en résolution réelle pour le statut, le groupe et les discussions</string>
     <string name="send_video_in_60fps">Envoyer une vidéo à 60fps</string>

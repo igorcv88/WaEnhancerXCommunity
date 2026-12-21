@@ -1247,8 +1247,8 @@
               "type": "slider",
               "value_type": "float",
               "default": 160.0,
-              "title": "HD video size budget (MB)",
-              "summary": "Largest file an HD send may produce. Long clips get a lower bitrate to fit; videos are never cut, and clips that already fit keep their source quality. Values above about 190 MB may be refused by the server on accounts without original-quality uploads.",
+              "title": "Estimated HD video size budget (MiB)",
+              "summary": "Estimated size budget for HD video, in MiB (1 MiB = 1,048,576 bytes). Actual output can differ. Long clips may use a lower bitrate; the server can reject an upload.",
               "min": 100,
               "max": 1800,
               "step": 20

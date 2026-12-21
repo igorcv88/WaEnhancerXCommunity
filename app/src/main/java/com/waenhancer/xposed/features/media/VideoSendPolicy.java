@@ -39,17 +39,23 @@ final class VideoSendPolicy {
         return fullMs > startMs ? fullMs - startMs : 0;
     }
 
-    /** Delivered video bitrate that keeps the whole file inside the budget; 0 when unknown. */
+    /** Estimated delivered video bitrate; 0 if the duration is unknown or the minimum cannot fit. */
     static int videoBitrateBps(int budgetMib, long durationMs) {
-        if (budgetMib <= 0 || durationMs <= 0 || durationMs > 24L * 3600_000L) return 0;
-        double totalBps = budgetMib * 1048576.0 * 8.0 * CONTAINER_HEADROOM * 1000.0 / durationMs;
-        double video = totalBps - AUDIO_RESERVE_BPS;
-        return (int) Math.max(MIN_VIDEO_BPS, Math.min(MAX_VIDEO_BPS, video));
+        if (budgetMib <= 0 || budgetMib > 1800 || durationMs <= 0
+                || durationMs > 24L * 3600_000L) return 0;
+        long bytes = (long) budgetMib * 1_048_576L;
+        // Keep the multiplication in long and reserve 2% before audio. Bounds above and the
+        // slider bounds keep this product below Long.MAX_VALUE.
+        long totalBps = bytes * 8L * 98L * 10L / durationMs;
+        long video = totalBps - AUDIO_RESERVE_BPS;
+        if (video < MIN_VIDEO_BPS) return 0;
+        return (int) Math.min(MAX_VIDEO_BPS, video);
     }
 
     /** Raw-upload size check ({@code fileBytes / 1e6 > limit}): the budget in decimal MB. */
     static int limitMb(int budgetMib) {
-        return (int) Math.max(1, Math.floor(budgetMib * 1048576.0 / 1_000_000.0));
+        long mb = (long) budgetMib * 1_048_576L / 1_000_000L;
+        return (int) Math.max(1, Math.min(Integer.MAX_VALUE, mb));
     }
 
     /** Video encoder support for a displayed size at a frame rate. */
