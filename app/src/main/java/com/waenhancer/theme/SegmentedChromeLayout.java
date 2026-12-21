@@ -190,6 +190,7 @@ public final class SegmentedChromeLayout {
         if (rtl) c.text[0] = Math.min(c.text[0], attach[0]);
         else c.text[2] = Math.max(c.text[2], attach[2]);
         c.circles[0] = null;
+        if (c.circles.length > 1) c.circles[1] = null;
     }
 
     static int[] mirror(int[] r, int width) {

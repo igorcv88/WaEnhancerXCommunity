@@ -157,6 +157,19 @@ public class SegmentedChromeLayoutTest {
             assertTrue(rtl ? c.text[0] <= edge : c.text[2] >= edge);
             SegmentedChromeLayout.integrateAttachment(c, rtl);
             assertEquals(edge, rtl ? c.text[0] : c.text[2]);
+
+            int[] first = {594, 24, 738, 168}, camera = {738, 24, 882, 168};
+            if (rtl) {
+                first = SegmentedChromeLayout.mirror(first, W);
+                camera = SegmentedChromeLayout.mirror(camera, W);
+            }
+            SegmentedChromeLayout.Composer transitioning = SegmentedChromeLayout.composer(W, pill,
+                    new int[][]{first, camera}, GAP, D, rtl);
+            assertNotNull(transitioning);
+            SegmentedChromeLayout.followComposer(transitioning, 1f, rtl);
+            SegmentedChromeLayout.integrateAttachment(transitioning, rtl);
+            assertNull(transitioning.circles[0]);
+            assertNull(transitioning.circles[1]);
         }
     }
 }
