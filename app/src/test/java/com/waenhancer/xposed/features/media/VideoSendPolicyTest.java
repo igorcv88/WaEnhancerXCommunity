@@ -4,11 +4,62 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public class VideoSendPolicyTest {
     private static final VideoSendPolicy.Support ANY = (w, h, fps) -> true;
     private static final VideoSendPolicy.Support UP_TO_1080P60 =
             (w, h, fps) -> Math.max(w, h) <= 1920 || fps <= 30;
+
+    @Test public void observed72001BudgetsRemainReproducible() {
+        // These are policy fixtures, not measurements of encoded bytes or receiver acceptance.
+        assertEquals(80_644_382, VideoSendPolicy.videoBitrateBps(160, 16_278));
+        assertEquals(65_035_791, VideoSendPolicy.encoderRequestCap(80_644_382, 80_644_382));
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, 80_644_382, 119_944_357, 60, true, ANY));
+        assertEquals(24_751_151, VideoSendPolicy.videoBitrateBps(160, 52_801));
+        assertEquals(30_978_939, VideoSendPolicy.videoBitrateBps(200, 52_801));
+        assertEquals(24_983_015, VideoSendPolicy.encoderRequestCap(30_978_939, 30_978_939));
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, 30_978_939, 119_944_357, 60, true, ANY));
+        // The 180 MiB case was simulated, not encoded on the device.
+        assertEquals(27_865_045, VideoSendPolicy.videoBitrateBps(180, 52_801));
+    }
+
+    @Test public void currentUhdThresholdFallsBetweenAdjacentMilliseconds() {
+        int before = VideoSendPolicy.videoBitrateBps(160, 52_522);
+        int after = VideoSendPolicy.videoBitrateBps(160, 52_523);
+        assertEquals(24_883_481, before);
+        assertEquals(24_883_004, after);
+        assertEquals(3840, VideoSendPolicy.maxEdge(2160, 3840, before, 119_944_357, 60, true, ANY));
+        assertEquals(1920, VideoSendPolicy.maxEdge(2160, 3840, after, 119_944_357, 60, true, ANY));
+    }
+
+    @Test public void longDurationCurrentlyHitsTheFloor() {
+        assertEquals(15_186_327, VideoSendPolicy.videoBitrateBps(160, 85_710));
+        // Historical behavior only: this floor exceeds the budget once audio is included.
+        assertEquals(1_000_000, VideoSendPolicy.videoBitrateBps(160, 1_500_000));
+    }
+
+    @Test public void independentConcurrentCalculationsDoNotShareABudget() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            List<Callable<Integer>> tasks = new ArrayList<>();
+            for (int i = 0; i < 100; i++) {
+                final int budget = (i % 2 == 0) ? 160 : 200;
+                tasks.add(() -> VideoSendPolicy.videoBitrateBps(budget, 52_801));
+            }
+            List<Future<Integer>> results = executor.invokeAll(tasks);
+            for (int i = 0; i < results.size(); i++) {
+                assertEquals(i % 2 == 0 ? 24_751_151 : 30_978_939, (int) results.get(i).get());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 
     @Test public void fullClipUsesTheWholeDurationAndATrimUsesItsRange() {
         assertEquals(85_710, VideoSendPolicy.effectiveDurationMs(85_710, 0, 0));

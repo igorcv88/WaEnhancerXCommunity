@@ -2,6 +2,12 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## PR #191 R7 video fixtures — 2026-12-21
+
+- Added synthetic policy fixtures for the three 72001 budgets, the simulated 180 MiB case, the adjacent-millisecond UHD threshold, long-duration floor and concurrent independent calculations. These reproduce policy values, not encoded output or delivery. The historical floor assertion must change when V1b introduces an explicit infeasible result; it is not an acceptance requirement.
+- Local Gradle test/lint/assemble could not start: the Gradle 8.14.5 distribution is unavailable and network access is blocked. This environment also has no `javac` or Android SDK. CI and physical validation remain required.
+- R7 remains incomplete: V1b, the conditional V1c/V1d/V2 work, search S1–S3 and composer C1–C3 have not been implemented. S03 and C01–C03 device evidence remains absent; do not treat these fixtures as a fix for those features. Continue on this branch without replacing later work.
+
 ## PR #191 sync with master (2026-12-21)
 
 Merged master b6bfeb6012 into fix/video-quality-413 at ee7af87e12. Keep the scoped rollback for property 14447 and the adaptive final-spec policy. Retain the #192 UI and both compatibility inventories. Local merge checks cover source conflicts and inventory consistency. CI and device validation of this merge are pending. Earlier device build 72001 produced 2160x3840 at 60 fps for a 52.801 s input with 200 MiB configured, versus 1088x1936 at 160 MiB. The reported 208 MB output does not establish the service limit. Verify the merged preview, inline search and composer motion separately.
