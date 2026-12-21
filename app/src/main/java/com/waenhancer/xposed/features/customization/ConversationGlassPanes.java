@@ -2201,6 +2201,22 @@ final class ConversationGlassPanes {
         hash = 31 * hash + (material == null ? 0 : material.hashCode());
         hash = mix(hash, screen, footer);
         hash = mix(hash, screen, input);
+        if (input != null) {
+            View attach = findById(input, "input_attach_button");
+            View camera = findById(input, "camera_btn");
+            hash = mix(hash, screen, attach);
+            hash = mix(hash, screen, camera);
+            View focused = input.findFocus();
+            if (focused instanceof android.widget.EditText) {
+                hash = 31 * hash + (((android.widget.EditText) focused).length() == 0 ? 0 : 1);
+            }
+            // Legacy View animations may leave layout and property translation unchanged.
+            // Advance the sample only while an observed host animation is active.
+            if (composerAnimation(attach, input) != null || composerAnimation(camera, input) != null) {
+                long frame = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                hash = 31 * hash + (int) (frame ^ (frame >>> 32));
+            }
+        }
         hash = mix(hash, screen, findById(footer, "conversation_entry_action_button"));
         hash = mix(hash, screen, findById(footer, "voice_note_stub"));
         hash = mix(hash, screen, findById(footer, "voice_note_draft_layout_v2"));
