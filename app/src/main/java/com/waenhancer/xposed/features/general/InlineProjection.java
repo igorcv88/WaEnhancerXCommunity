@@ -24,6 +24,16 @@ final class InlineProjection {
         return true;
     }
 
+    // The host is about to notify its own adapter. Keep only previously matched rows
+    // still present by identity, in the new native order, until fresh title lookup completes.
+    List<?> rebase(List<?> rows) {
+        List<?> previous = projected;
+        if (!replace(rows) || previous == null) return rows;
+        java.util.IdentityHashMap<Object, Boolean> retained = new java.util.IdentityHashMap<>();
+        for (Object item : previous) retained.put(item, Boolean.TRUE);
+        return project(generation, rows, retained::containsKey);
+    }
+
     private boolean sameRows(List<?> rows) {
         if (snapshot == null || snapshot.size() != rows.size()) return false;
         for (int i = 0; i < rows.size(); i++) if (snapshot.get(i) != rows.get(i)) return false;

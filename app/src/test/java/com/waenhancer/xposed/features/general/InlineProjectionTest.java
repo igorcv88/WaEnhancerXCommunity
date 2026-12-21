@@ -30,4 +30,18 @@ public class InlineProjectionTest {
         assertNull(p.project(old, refresh, x -> true));
         assertSame(refresh, p.restore(p.project(p.edit(), refresh, x -> true)));
     }
+
+    @Test public void refreshNeverDisplaysUnmatchedOrRemovedRows() {
+        Object a = new String("same"), b = new String("same"), c = new Object();
+        List<?> base = Arrays.asList(a, b, c);
+        InlineProjection p = new InlineProjection(base);
+        long first = p.edit();
+        p.project(first, base, x -> x != b);
+        List<?> refreshed = Arrays.asList(b, c);
+        List<?> interim = p.rebase(refreshed);
+        assertEquals(1, interim.size());
+        assertSame(c, interim.get(0));
+        assertNull(p.project(first, interim, x -> true));
+        assertSame(refreshed, p.restore(interim));
+    }
 }

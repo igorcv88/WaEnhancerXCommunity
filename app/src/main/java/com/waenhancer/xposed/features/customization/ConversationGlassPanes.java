@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.customization;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Rect;
@@ -192,7 +193,8 @@ final class ConversationGlassPanes {
         final WeakHashMap<View, float[]> recordingMicOffsets = new WeakHashMap<>();
         /** Incremented on each global layout; with the fingerprint it gates per-frame work. */
         long layoutGeneration, sampledGeneration = -1L;
-        int footerFingerprint, composerOwner, sampledFrames, skippedFrames;
+        int footerFingerprint, composerOwner, sampledFrames, skippedFrames, placements, fallbacks;
+        int progressSample = -1;
         final SegmentedChromeLayout.Motion composerMotion = new SegmentedChromeLayout.Motion();
         /** Decoration (native backing clear, quote, mic) still owed for the current geometry. */
         boolean decorationPending;
@@ -1034,6 +1036,14 @@ final class ConversationGlassPanes {
             if (split != null) {
                 SegmentedChromeLayout.animateComposer(split, progress, rtl);
                 attachAlpha *= 1f - progress;
+                if (PreviewMetrics.ENABLED && screen.progressSample != Math.round(progress * 1000)) {
+                    screen.progressSample = Math.round(progress * 1000);
+                    PreviewMetrics.emit(PreviewMetrics.Event.C02, screen.progressSample, diameter,
+                            split.text[3] - split.text[1], rtl ? 1 : 0);
+                    if (screen.progressSample == 0 || screen.progressSample == 1000)
+                        PreviewMetrics.emit(PreviewMetrics.Event.C03, screen.sampledFrames, screen.skippedFrames,
+                                screen.placements, screen.fallbacks);
+                }
                 if (GlassProbe.enabled()) GlassProbe.event("COMPOSER_FRAME", footer,
                         "progress=" + progress + " diameter=" + diameter + " height=" + (split.text[3] - split.text[1])
                         + " sampled=" + screen.sampledFrames + " skipped=" + screen.skippedFrames);
@@ -1047,6 +1057,7 @@ final class ConversationGlassPanes {
         if (!(screen.composerText.left == split.text[0] && screen.composerText.top == split.text[1]
                 && screen.composerText.right == split.text[2] && screen.composerText.bottom == split.text[3])) {
             screen.composerText.set(split.text[0], split.text[1], split.text[2], split.text[3]);
+            screen.placements++;
             pane.placeNow(split.text[0], split.text[1], split.text[2], split.text[3], radius);
         }
         for (int i = 0; i < screen.composerButtons.length; i++) {
@@ -1071,6 +1082,7 @@ final class ConversationGlassPanes {
             button.setSuspended(screen.suspended);
             if (button.getLeft() != circle[0] || button.getTop() != circle[1]
                     || button.getRight() != circle[2] || button.getBottom() != circle[3]) {
+                screen.placements++;
                 button.placeNow(circle[0], circle[1], circle[2], circle[3], (circle[2] - circle[0]) / 2f);
             }
         }
@@ -1082,6 +1094,8 @@ final class ConversationGlassPanes {
         screen.composerMotion.reset();
         for (GlassPane button : screen.composerButtons) hideSegment(button);
         if (screen.composerText.isEmpty()) return;
+        screen.fallbacks++;
+        screen.progressSample = -1;
         screen.composerText.setEmpty();
         Rect p = screen.committedPane;
         if (screen.composer != null && !p.isEmpty()) {
@@ -1830,6 +1844,8 @@ final class ConversationGlassPanes {
         int fingerprint = footerFingerprint(screen, footer, input, material);
         if (fingerprint == screen.footerFingerprint && screen.sampledGeneration == screen.layoutGeneration
                 && !screen.transition.pending() && !screen.decorationPending && !screen.draftGuard.pending()) {
+            if (PreviewMetrics.ENABLED && (screen.skippedFrames & 127) == 0)
+                PreviewMetrics.emit(PreviewMetrics.Event.C01, screen.sampledFrames, screen.skippedFrames);
             screen.skippedFrames++;
             return;
         }

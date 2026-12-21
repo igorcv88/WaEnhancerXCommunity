@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.media;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
@@ -128,6 +129,8 @@ final class VerifiedSendSpec {
                     shortEdge.setInt(s, 0);
                     allow2160p.setBoolean(s, newEdge > VideoSendPolicy.EDGE_1080P);
                     keepsSource.setBoolean(s, true);
+                    if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V03, ms, fps, newEdge,
+                            videoBps, newEdge > VideoSendPolicy.EDGE_1080P ? 1 : 0, budgetMib);
                     decisions.put(s, ms);
                     log(path + " source=" + w + "x" + h + " srcBitrate=" + srcBps
                             + " durationMs=" + ms + " fps=" + fps + " | " + before + " -> limit=" + limitMb
@@ -205,6 +208,8 @@ final class VerifiedSendSpec {
                 var stack = processing.get();
                 if (stack == null || stack.isEmpty()) return;
                 Long selected = decisions.get(param.getResult());
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V04,
+                        selected == null ? 0 : 1, selected != null && selected > 0 ? 1 : 0, selected == null ? -1 : selected);
                 stack.pop();
                 stack.push(selected != null && selected > 0);
             }
@@ -238,6 +243,8 @@ final class VerifiedSendSpec {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     var stack = active.get();
                     if (stack == null) active.set(stack = new ArrayDeque<>());
+                    if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V06,
+                            Long.valueOf(1).equals(ownedParams.get(param.args[2])) ? 1 : 0);
                     stack.push(param.args[2] == null ? Boolean.FALSE : param.args[2]);
                 }
 
@@ -261,6 +268,7 @@ final class VerifiedSendSpec {
                 int request = format.getInteger(MediaFormat.KEY_BIT_RATE);
                 int capped = VideoSendPolicy.encoderRequestCap(base, request);
                 if (capped != request) format.setInteger(MediaFormat.KEY_BIT_RATE, capped);
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V07, base, request, capped);
                 log("encoder " + mime + " " + format.getInteger(MediaFormat.KEY_WIDTH) + "x"
                         + format.getInteger(MediaFormat.KEY_HEIGHT) + " baseline=" + base
                         + " request=" + request + " -> " + capped + " (overshoot "
@@ -286,6 +294,8 @@ final class VerifiedSendSpec {
                         if (param.hasThrowable() || r == null) return;
                         var stack = processing.get();
                         ownedParams.put(r, stack != null && !stack.isEmpty() && stack.peek() ? 1 : 0);
+                        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V05,
+                                Long.valueOf(1).equals(ownedParams.get(r)) ? 1 : 0, w.getInt(r), h.getInt(r));
                         log("resolution src=" + param.args[3] + "x" + param.args[4] + " rot="
                                 + param.args[5] + " edge=" + param.args[6] + " short=" + param.args[7]
                                 + " 2160p=" + param.args[8] + " -> " + w.getInt(r) + "x" + h.getInt(r));

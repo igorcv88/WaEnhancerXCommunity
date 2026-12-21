@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.media;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import com.waenhancer.xposed.core.HookTransaction;
 
 import java.lang.reflect.Field;
@@ -132,6 +133,8 @@ final class VerifiedVideoQuality {
                 Object spec = param.getResult();
                 if (param.hasThrowable() || spec == null || !processSpec.isInstance(spec)) return;
                 if (!(param.args[0] instanceof Integer tier)) return;
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V02, tier, (long) param.args[1],
+                        limit.getInt(spec), edge.getInt(spec));
                 if (VideoSendPolicy.budget(budgetMib, (long) param.args[1]).status() == VideoSendPolicy.BudgetStatus.INFEASIBLE) return;
                 if (upgradesToHd(tier)) {
                     // Same call with the HD tier: the nested call runs this hook with tier 3, so

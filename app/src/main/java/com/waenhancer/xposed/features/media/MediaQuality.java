@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.media;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import android.graphics.Bitmap;
 import android.graphics.RecordingCanvas;
 import android.media.MediaCodecInfo;
@@ -90,17 +91,23 @@ public class MediaQuality extends Feature {
                         VerifiedSendSpec.install(profileHooks, classLoader, ProcessVideoQualityClass,
                                 limitMib, realResolution, prefs.getBoolean("video_maxfps", false),
                                 prefs.getBoolean("video_uhd_trial", false));
+                        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V01, limitMib, realResolution ? 1 : 0,
+                                prefs.getBoolean("video_maxfps", false) ? 1 : 0, prefs.getBoolean("video_uhd_trial", false) ? 1 : 0, 1);
                         video.adopt(profileHooks);
                         XposedBridge.log("[WAEX] MediaQuality verified HD profile installed limit="
                                 + limitMib + "MiB (native " + VerifiedVideoQuality.nativeLimitMb(limitMib)
                                 + ") realResolution=" + realResolution);
                     } catch (Throwable failure) {
+                        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V01, limitMib, realResolution ? 1 : 0,
+                                prefs.getBoolean("video_maxfps", false) ? 1 : 0, prefs.getBoolean("video_uhd_trial", false) ? 1 : 0, -1);
                         profileHooks.rollback();
                         diagnosticDegraded();
                         XposedBridge.log("[WAEX] MediaQuality HD profile unavailable: "
                                 + failure.getClass().getSimpleName() + ": " + failure.getMessage());
                     }
                 } else {
+                    if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.V01, limitMib, realResolution ? 1 : 0,
+                            prefs.getBoolean("video_maxfps", false) ? 1 : 0, prefs.getBoolean("video_uhd_trial", false) ? 1 : 0, 0);
                     installLegacyVideoPolicy(video, ProcessVideoQualityClass, videoMethod, realResolution);
                 }
                 if (prefs.getBoolean("video_maxfps", false)) {

@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.general;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
@@ -111,6 +112,16 @@ final class HomeInlineSearch {
             XposedBridge.hookMethod(createPage, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!param.hasThrowable()) fragments.put(param.thisObject, Boolean.TRUE);
+                }
+            });
+            // A32 calls A0y after assigning A0b and before notifying. Never change A31
+            // globally. Our own A0y dispatch is a no-op here because the list is owned.
+            XposedBridge.hookMethod(updateRows, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (Looper.myLooper() != Looper.getMainLooper()) return;
+                    ActivityState state = searchOwner;
+                    if (state != null && state.active != null && state.active.fragment == param.args[0])
+                        state.active.observe(true);
                 }
             });
             Class<?> home = WppCore.getHomeActivityClass(loader);
@@ -364,6 +375,7 @@ final class HomeInlineSearch {
         target.row.animate().alpha(1f).translationY(0).setDuration(ANIMATION_MS).start();
         target.startPlaceholderGuard();
         target.editor.setVisibility(View.VISIBLE);
+        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.S01, 1, target.page.getWidth(), target.page.getHeight());
         focus(target);
         registerBack(state);
     }
@@ -443,6 +455,7 @@ final class HomeInlineSearch {
         if (searchOwner == state) {
             searchOwner = null;
         }
+        if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.S01, 0, 0, 0);
         target.release();
         unregisterBack(state);
         InputMethodManager keyboard = (InputMethodManager) state.activity
@@ -529,6 +542,7 @@ final class HomeInlineSearch {
             query = value;
             long ticket = projection.edit();
             if (pending != null) main.removeCallbacks(pending);
+            if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.S02, ticket, value.length(), projection.source().size());
             pending = () -> publish(ticket);
             main.postDelayed(pending, value.isEmpty() ? 0 : QUERY_DEBOUNCE_MS);
         }
@@ -540,12 +554,19 @@ final class HomeInlineSearch {
             } catch (Throwable ignored) { return false; }
         }
 
-        void observe() {
+        void observe() { observe(false); }
+
+        void observe(boolean producerWillNotify) {
             if (!attached()) { collapse(owner, false); return; }
             try {
                 if (rowsField.get(fragment) instanceof List<?> rows && !projection.owns(rows)) {
                     if (nativeSearch(adapter)) { collapse(owner, false); return; }
-                    projection.replace(rows);
+                    if (producerWillNotify && !query.isEmpty()) {
+                        List<?> interim = projection.rebase(rows);
+                        if (interim != null && interim != rows) rowsField.set(fragment, interim);
+                    } else {
+                        projection.replace(rows);
+                    }
                     titles = new HashMap<>();
                     if (!query.isEmpty()) {
                         if (pending != null) main.removeCallbacks(pending);
@@ -604,6 +625,7 @@ final class HomeInlineSearch {
                         throw error;
                     }
                 }
+                if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.S03, ticket, requested.length(), result.size());
                 trace("projection", "queryLength=" + requested.length() + " rows=" + result.size()
                         + " generation=" + ticket);
             } catch (Throwable failure) {
@@ -636,6 +658,7 @@ final class HomeInlineSearch {
         final View inner;
         final View touchGuard;
         final EditText editor;
+        final android.widget.ImageButton clear;
         final int nativeMargin, nativeVisibility;
         final WeakHashMap<TextView, NativeTextState> nativeText = new WeakHashMap<>();
         ViewTreeObserver.OnPreDrawListener placeholderGuard;
@@ -646,6 +669,7 @@ final class HomeInlineSearch {
             this.inner = inner;
             this.touchGuard = new View(row.getContext());
             this.editor = new EditText(row.getContext());
+            this.clear = new android.widget.ImageButton(row.getContext());
             this.nativeVisibility = row.getVisibility();
             this.nativeMargin = row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
                     ? ((ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin : 0;
@@ -669,9 +693,20 @@ final class HomeInlineSearch {
             // SearchFragment transition while leaving the native glass pill underneath.
             row.addView(touchGuard, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
             row.addView(editor, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
+            clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            clear.setBackgroundColor(Color.TRANSPARENT);
+            clear.setContentDescription("Clear search");
+            clear.setVisibility(View.GONE);
+            clear.setOnClickListener(v -> {
+                if (owner.active != this) return;
+                editor.setText("");
+                focus(this);
+            });
+            row.addView(clear, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
             editor.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    clear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
                     if (searchOwner == owner && owner.active == SearchRow.this) updateQuery(s.toString());
                 }
                 @Override public void afterTextChanged(Editable s) { }
@@ -709,10 +744,13 @@ final class HomeInlineSearch {
             int[] span = {Math.max(inset, inner.getPaddingLeft()),
                     inner.getWidth() - Math.max(inset, inner.getPaddingRight())};
             reserveIcons(inner, innerPosition[0], span);
+            boolean rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int clearSize = Math.min(dp(row.getContext(), 48), inner.getHeight());
+            if (rtl) span[0] = Math.max(span[0], clearSize);
+            else span[1] = Math.min(span[1], inner.getWidth() - clearSize);
             int available = span[1] - span[0];
             if (available <= 0) return;
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) editor.getLayoutParams();
-            boolean rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
             int offset = innerPosition[0] - origin[0];
             int guardStart = (rtl ? row.getWidth() - offset - inner.getWidth() : offset) - row.getPaddingStart();
             int left = guardStart + (rtl ? inner.getWidth() - span[1] : span[0]);
@@ -726,6 +764,16 @@ final class HomeInlineSearch {
                 editor.setLayoutParams(lp);
             }
             FrameLayout.LayoutParams guard = (FrameLayout.LayoutParams) touchGuard.getLayoutParams();
+            FrameLayout.LayoutParams clearLp = (FrameLayout.LayoutParams) clear.getLayoutParams();
+            int clearStart = guardStart + inner.getWidth() - clearSize;
+            if (clearLp.width != clearSize || clearLp.height != inner.getHeight()
+                    || clearLp.getMarginStart() != clearStart || clearLp.topMargin != top) {
+                clearLp.width = clearSize;
+                clearLp.height = inner.getHeight();
+                clearLp.setMarginStart(clearStart);
+                clearLp.topMargin = top;
+                clear.setLayoutParams(clearLp);
+            }
             int guardLeft = guardStart;
             if (guard.width != inner.getWidth() || guard.height != inner.getHeight()
                     || guard.getMarginStart() != guardLeft || guard.topMargin != top) {
@@ -803,6 +851,7 @@ final class HomeInlineSearch {
             stopPlaceholderGuard();
             restoreNativePlaceholders();
             row.setVisibility(nativeVisibility);
+            row.removeView(clear);
             row.removeView(editor);
             row.removeView(touchGuard);
             if (row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
