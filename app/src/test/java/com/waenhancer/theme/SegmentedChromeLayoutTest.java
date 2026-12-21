@@ -210,4 +210,13 @@ public class SegmentedChromeLayoutTest {
             }
         }
     }
+
+    @Test public void measuredLinesOverrideBandHeight() {
+        for (boolean multiline : new boolean[]{false,true}) {
+            SegmentedChromeLayout.Composer c = SegmentedChromeLayout.composer(W,
+                    new int[]{18,12,900,180},new int[][]{{738,24,882,168},null},GAP,2.75f,false,132,multiline);
+            assertNotNull(c);
+            assertEquals(multiline ? 168 : 132, c.text[3] - c.text[1]);
+        }
+    }
 }

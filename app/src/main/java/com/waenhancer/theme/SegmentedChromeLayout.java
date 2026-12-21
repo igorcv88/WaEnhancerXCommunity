@@ -104,6 +104,12 @@ public final class SegmentedChromeLayout {
 
     public static Composer composer(int width, int[] pill, int[][] buttons, int gap, float density,
                                      boolean rtl, int actionDiameter) {
+        boolean multiline = pill != null && pill[3] - pill[1] > actionDiameter + Math.round(16f * density);
+        return composer(width, pill, buttons, gap, density, rtl, actionDiameter, multiline);
+    }
+
+    public static Composer composer(int width, int[] pill, int[][] buttons, int gap, float density,
+                                     boolean rtl, int actionDiameter, boolean multiline) {
         if (pill == null || pill[2] <= pill[0] || pill[3] <= pill[1] || buttons == null) return null;
         int count = 0;
         for (int[] button : buttons) if (button != null && button[2] > button[0] && button[3] > button[1]) count++;
@@ -135,7 +141,7 @@ public final class SegmentedChromeLayout {
         if (diameter < Math.round(MIN_SEGMENT_DP * density)) return null;
         int top = p[1], bottom = p[3];
         cy = Math.max(top + diameter / 2, Math.min(bottom - (diameter + 1) / 2, cy));
-        if (bottom - top <= Math.round(60f * density)) {
+        if (!multiline) {
             top = cy - diameter / 2;
             bottom = top + diameter;
         }

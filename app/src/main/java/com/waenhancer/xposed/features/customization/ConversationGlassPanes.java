@@ -1027,8 +1027,10 @@ final class ConversationGlassPanes {
             } else {
                 progress = screen.composerMotion.nativePosition(typing && buttons[1] == null ? 1f : 0f);
             }
+            boolean multiline = editor instanceof android.widget.EditText field && field.getLineCount() > 0
+                    ? field.getLineCount() > 1 : p.height() > diameter + Math.round(16f * d);
             split = SegmentedChromeLayout.composer(footer.getWidth(), new int[]{p.left, p.top, p.right, p.bottom},
-                    buttons, Math.round(CHROME_GAP_DP * d), d, rtl, diameter);
+                    buttons, Math.round(CHROME_GAP_DP * d), d, rtl, diameter, multiline);
             if (split != null) {
                 SegmentedChromeLayout.animateComposer(split, progress, rtl);
                 attachAlpha *= 1f - progress;
