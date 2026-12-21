@@ -57,16 +57,14 @@ public class ShowEditMessage extends Feature {
         var callerMessageEditMethod = Unobfuscator.loadCallerMessageEditMethod(classLoader);
         /* Log removed */
 
-        var getEditMessage = Unobfuscator.loadGetEditMessageMethod(classLoader);
-        /* Log removed */
-
+        var timestampField = Unobfuscator.loadMessageEditTimestampField(classLoader);
+        timestampField.setAccessible(true);
         XposedBridge.hookMethod(onMessageEdit, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                var editMessage = getEditMessage.invoke(null, param.args[0]);
-                if (editMessage == null) return;
                 var invoked = callerMessageEditMethod.invoke(null, param.args[0]);
-                long timestamp = XposedHelpers.getLongField(invoked, "A00");
+                if (invoked == null) return;
+                long timestamp = timestampField.getLong(invoked);
                 var fMessage = new FMessageWpp(param.args[0]);
                 var key = fMessage.getOriginalKey();
                 if (key == null) {

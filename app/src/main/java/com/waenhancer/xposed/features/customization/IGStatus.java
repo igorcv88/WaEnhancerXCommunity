@@ -49,10 +49,13 @@ public class IGStatus extends Feature {
         var folderFragmentClass = Unobfuscator.findFirstClassUsingName(classLoader, StringMatchType.EndsWith, "FolderConversationsFragment");
         /* Log removed */
 
+        Class<?> conversationsFragment = de.robv.android.xposed.XposedHelpers.findClass(
+                "com.whatsapp.conversationslist.ConversationsFragment", classLoader);
         var getViewConversationMethod = Unobfuscator.loadGetViewConversationMethod(classLoader);
         XposedBridge.hookMethod(getViewConversationMethod, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                if (!conversationsFragment.isInstance(param.thisObject)) return;
                 if (archivedFragmentClass.isInstance(param.thisObject))
                     return;
                 if (folderFragmentClass.isInstance(param.thisObject))

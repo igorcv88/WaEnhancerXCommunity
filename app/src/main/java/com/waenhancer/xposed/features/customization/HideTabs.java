@@ -14,7 +14,6 @@ import com.waenhancer.xposed.utils.ReflectionUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import de.robv.android.xposed.XC_MethodHook;
 import android.content.SharedPreferences;
@@ -22,7 +21,6 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 public class HideTabs extends Feature {
-    private static final int STATUS_TAB_ID = 300;
     private Object mTabPagerInstance;
 
     /** Native bottom-menu IDs. This snapshot can omit a subsequently injected Groups tab. */
@@ -41,23 +39,7 @@ public class HideTabs extends Feature {
     public void doHook() throws Throwable {
 
         var hidetabs = prefs.getStringSet("hidetabs", null);
-        var igstatus = prefs.getBoolean("igstatus", false);
-        var disableMetaAI = prefs.getBoolean("metaai", false);
-
-        List<Integer> hideTabsList;
-        if (hidetabs != null && !hidetabs.isEmpty()) {
-            hideTabsList = hidetabs.stream().map(Integer::valueOf).collect(Collectors.toCollection(ArrayList::new));
-        } else {
-            hideTabsList = new ArrayList<>();
-        }
-
-        if (disableMetaAI && !hideTabsList.contains(1000)) {
-            hideTabsList.add(1000);
-        }
-
-        if (hideTabsList.contains(1000)) {
-            hideTabsList.add(1100);
-        }
+        var hideTabsList = HomeTabSelection.hiddenTabs(hidetabs, prefs.getBoolean("metaai", false));
 
         if (hideTabsList.isEmpty())
             return;
@@ -81,11 +63,7 @@ public class HideTabs extends Feature {
                             originalTabs.addAll(tabs);
                         }
                     }
-                    for (var item : hideTabsList) {
-                        if (item != STATUS_TAB_ID || !igstatus) {
-                            tabs.remove(item);
-                        }
-                    }
+                    tabs.removeAll(hideTabsList);
                     synchronized (activeTabs) {
                         activeTabs.clear();
                         activeTabs.addAll(tabs);

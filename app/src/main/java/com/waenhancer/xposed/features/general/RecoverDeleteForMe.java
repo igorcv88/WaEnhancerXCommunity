@@ -389,17 +389,10 @@ public class RecoverDeleteForMe extends Feature {
         return null;
     }
 
+    private final NamedFieldCache namedFields = new NamedFieldCache();
+
     private Field findField(Class<?> cls, String name) {
-        while (cls != null && cls != Object.class) {
-            try {
-                Field f = cls.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cls = cls.getSuperclass();
-            }
-        }
-        return null;
+        return namedFields.find(cls, name);
     }
 
     private String getStr(Object obj, String name) {

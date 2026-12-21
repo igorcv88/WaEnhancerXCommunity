@@ -57,7 +57,12 @@ public record WaContactWpp(Object mInstance) {
                 fieldUserJid = ReflectionUtils.getFieldByExtendType(TYPE, classJid);
             }
             methodGetDisplayName = Unobfuscator.loadWaContactDisplayNameMethod(classLoader);
-            fieldGetWaName = Unobfuscator.loadWaContactGetWaNameField(classLoader);
+            try {
+                fieldGetWaName = Unobfuscator.loadWaContactGetWaNameField(classLoader);
+                fieldGetWaName.setAccessible(true);
+            } catch (Exception missingOptionalName) {
+                fieldGetWaName = null;
+            }
 
             getWaContactMethod = Unobfuscator.loadGetWaContactMethod(classLoader);
             Class<?> contactManagerClass = getWaContactMethod.getDeclaringClass();
@@ -136,7 +141,14 @@ public record WaContactWpp(Object mInstance) {
 
     public String getWaName() {
         try {
-            Object name = fieldGetWaName.get(mInstance);
+            if (fieldGetWaName == null) return null;
+            Object owner = mInstance;
+            if (!fieldGetWaName.getDeclaringClass().isInstance(owner)) {
+                if (fieldContactData == null) return null;
+                owner = fieldContactData.get(mInstance);
+                if (!fieldGetWaName.getDeclaringClass().isInstance(owner)) return null;
+            }
+            Object name = fieldGetWaName.get(owner);
             return name != null ? name.toString() : null;
         } catch (Exception e) {
             XposedBridge.log(e);

@@ -137,7 +137,7 @@ public final class NativeBubbleGlass {
      */
     public static String settingsKey(GlassSpec spec) {
         return KyantLens.surfaceAlpha255() + ":" + KyantLens.rimIntensity() + ":" + KyantLens.bubbleColourAmount()
-                + ":" + GlassOptics.revision()
+                + ":" + GlassOptics.revision() + ":m" + KyantLens.materialRevision()
                 + ":" + (spec == null ? 0 : spec.hashCode());
     }
 
@@ -161,6 +161,11 @@ public final class NativeBubbleGlass {
      *             2026-11-03: a whitish cast with light colours).
      */
     public boolean draw(Drawable bubble, Canvas canvas, GlassSpec spec, GlassSpec base) {
+        return draw(bubble, canvas, spec, base, null);
+    }
+
+    /** @param role the side's material layer; null keeps the approved bubble material. */
+    public boolean draw(Drawable bubble, Canvas canvas, GlassSpec spec, GlassSpec base, GlassRole role) {
         if (base == null) base = spec;
         if (broken || released || spec == null || !supported()) return stay(BubbleGlassTelemetry.Native.UNSUPPORTED);
         if (!canvas.isHardwareAccelerated()) return stay(BubbleGlassTelemetry.Native.NOT_HARDWARE);
@@ -216,7 +221,7 @@ public final class NativeBubbleGlass {
         boolean drawn = false;
         try {
             slot.prepare(bubble, bounds, texture, source.textureWidth(), source.textureHeight(), spec,
-                    KyantLens.neutralWash(base), density);
+                    KyantLens.neutralWash(base), density, KyantLens.material(role));
             slot.local.set(local);
             if (!rootTransform()) return lost(host, BubbleGlassTelemetry.Native.ROOT);
             slot.align(host, hostGlobal, rootInverse);
@@ -398,7 +403,7 @@ public final class NativeBubbleGlass {
         }
 
         void prepare(Drawable bubble, Rect bounds, Bitmap source, int sourceW, int sourceH, GlassSpec spec,
-                     int washRgb, float density) {
+                     int washRgb, float density, GlassMaterial material) {
             int w = bounds.width(), h = bounds.height();
             // HWUI deletes the display lists of a subtree that leaves the frame (RenderNode
             // onRemovedFromTree -> destroyHardwareResources, recursively to child nodes). A row
@@ -452,6 +457,10 @@ public final class NativeBubbleGlass {
             params.contourGain *= BUBBLE_RIM_GAIN;
             params.highlight *= BUBBLE_HIGHLIGHT_GAIN;
             params.strokeWidth = BUBBLE_STROKE_DP * density;
+            // The side's material overrides: blur is not among them (GlassRole.supports), since
+            // the shared texture is blurred once by its producer; the shader adds no blur here.
+            KyantLens.applyMaterial(params, material, silhouette.width(), silhouette.height(),
+                    silhouette.radius, density, BUBBLE_REFRACT_HEIGHT_DP);
             String key = w + "x" + h + ":" + silhouette.left + "," + silhouette.top + ","
                     + silhouette.right + "," + silhouette.bottom + ":" + silhouette.radius
                     + ":" + params.key() + ":" + GlassOptics.revision();

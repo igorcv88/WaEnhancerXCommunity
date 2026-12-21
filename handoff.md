@@ -2,6 +2,10 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. Read `AGENTS.md` and `ARCHITECTURE.md` first. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## PR #191 sync with master (2026-12-21)
+
+Merged master b6bfeb6012 into fix/video-quality-413 at ee7af87e12. Keep the scoped rollback for property 14447 and the adaptive final-spec policy. Retain the #192 UI and both compatibility inventories. Local merge checks cover source conflicts and inventory consistency. CI and device validation of this merge are pending. Earlier device build 72001 produced 2160x3840 at 60 fps for a 52.801 s input with 200 MiB configured, versus 1088x1936 at 160 MiB. The reported 208 MB output does not establish the service limit. Verify the merged preview, inline search and composer motion separately.
+
 ## HD video quality, revision 4: the final spec (2026-12-17)
 
 - Same branch/PR #191. Trigger: `Handoff/WAEX_MEDIAQUALITY_DIAG2.log` (rev 5cabffd4) still showed 478x850 @1.6 Mbps and 720x1280 @3 Mbps although the tier hook ran.
@@ -30,6 +34,61 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 - Physical test (do not merge before): (1) 85.71 s vertical 4K60 clip, HD + real resolution + 60 FPS: the editor must offer the full range; expect an encode near 15 Mbps and a file well under 190 MB; send the `[WAEX] MediaQuality` log lines (`HD profile native ... budget=`, `editor duration decoupled`) if anything fails. (2) A short 4K60 clip: expect source-like bitrate, no reduction. (3) A 30 FPS control and HD off (native). (4) Recipient on the official app: playback, audio sync, orientation, colors.
 - Transport (P2): the document route remains an investigation only (see `Handoff/WAEX_VIDEO_AS_VIDEO_FINDINGS.md`, private); not implemented, no entitlement simulated.
 - Earlier findings that still hold: the server enforces the limit per media category (video refused at 273 MB, document accepted at 1.28 GB); the only native larger-limit route is the entitlement-gated original quality; "Express" is hash reuse.
+## Composer motion follow-up (2026-12-19)
+
+PR #192 on `feat/conversation-clear-glass-controls`. The supplied recording shows stationary glass during native icon motion and a diameter change after camera removal. Use 48dp decorations on ordinary rows, keep multiline height and track the clip and camera from pre-draw. The legacy animation clock is a fallback inferred from the video, pending device confirmation. Native hit targets and recorder are unchanged. Nine geometry methods passed in a standalone Java harness. Check CI and test typing, deleting, multiline, reply and recording with the preview before merging.
+
+## Liquid Glass material layers and segmented chat chrome (2026-12-18)
+
+Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
+
+- **P0 (capture fidelity).** Static analysis found no path that makes glass bubbles native inside the header or composer capture. Rows re-record on their own canvas and the capture replays their nodes. No guard was changed, and the PR #180 fix was kept. Device proof uses the `WAEXPaneRaw`/`WAEXPaneBlur` log tags and the `Native.CAPTURE` counters, all NOT_TESTED.
+- **P1 (material layers).** There is a global layer and one layer per role for 12 parameters, under `liquid_glass_material_<layer>_<param>`.
+  - Missing keys inherit, so the default output is unchanged.
+  - Values are read once per resume. `Params.key()`, capture padding and `LiveBudget` follow the effective blur.
+  - Bubbles accept every parameter except blur, because they share one pre-blurred texture.
+  - The Clear / iOS-inspired profile changes only the header and composer, and can be restored exactly.
+- **P2/P3 (segmented chrome).** Off by default, under `liquid_glass_segmented_chrome`.
+  - Header: Back circle, contact capsule and actions capsule, using translations and clips only. The fallback restores them.
+  - Composer: a text capsule plus attach and camera circles, in the typing state only.
+  - FMX, search, recorder and reply keep the single capsule.
+- **Dark veil investigation (device, 2026-12-18).** WhatsApp 2.26.46.82 on SM-S938B with preview `c23bfa20`: `conversation_background` bounds were y=128–3120 and cover the header. This contradicts the rationale for commit `aa43e30d`; its projected-underlay change is unverified and must not be presented as a confirmed fix. RAW, BLURRED and FINAL screenshots were compared, but scrolling between captures and refraction prevent a definitive pixel-level attribution. The blur visibly reduces wallpaper detail. A later capture log on the same preview reports effective header material `blur=20.0,dynamic_light=1.0,dispersion=0.05` with no tint override: tint inherits the legacy opacity-controlled wash, so a zero-position slider alone does not establish zero tint. Top-wash also remains independent. After explicitly setting header tint to 0% Custom, device logs confirmed `tint=0.0` and the user confirmed that the header looks correct. The settings editor now displays the opacity-derived inherited tint at its actual value rather than positioning the slider at zero. Diagnostic properties are cleared and temporary screenshots were deleted. No physical test of `aa43e30d` has been performed.
+- **Next dark-veil step.** Use a fixed synthetic background and verify actual effective per-role tint, top wash, blur and refraction on the installed build, comparing stages without moving content. Determine whether the projected-underlay change is needed before claiming a fix. Do not retain private chat screenshots.
+- **Limitations.** Long names are clipped at the capsule edge, not re-ellipsized. Clear values are uncalibrated. Six panes may stress `LiveBudget` on slower GPUs. AGENTS.md asks for non-draft PRs, but this handoff asked for a draft.
+- **Next steps.** Run the five physical checks in the doc on 2.26.46.82. Calibrate Clear against iOS 26. Decide whether segmentation should move native views rather than translate them.
+
+## PR #186 target DEX correction (2026-12-14 UTC)
+
+This supersedes the initial single-long timestamp rule and the previously deferred call-push item. The consumer base and all twelve split SHA-256 values matched docs/compatibility/offline-target.json. Only the 2.26.46.82 base was re-inspected. No other build or device result is implied.
+
+- The edit anchor has one writer, X.1BY.A01(X.1D4). Its static call X.Gjh.A00(X.1D4) returns X.HGF. The writer loads edited_timestamp at code-unit 46, reads A01:J at 48 and calls ContentValues.put at 54. It loads sender_timestamp at 57, reads A02:J at 59 and calls put at 65. A00 is an int. A unique-long-only selector would reject the actual host. Require the verified classes.dex digest and both referenced fields for this layout. Other layouts retain the unique candidate rule. The duplicate getter invocation was removed. Test edits across restart on both controls.
+- The exact push constant CallingIncomingPushObserver/postPushPayloadWithPing had one method in 15 DEX files, X.HQD.BjP(X.Ggm,String,Map), instance void. The same method reads push_payload and handles the incoming call observer. When DND is enabled, require the matching classes9.dex digest and exact method signature. Otherwise retain just the prior handler. Compare a foreground call and a background push with DND off and on.
+- Both runtime digest checks passed against the supplied base, and rejected wrong digests and missing entries. A separate bytecode reader reproduced 170 of the 172 recorded anchor counts. For substring matches it counted 15,682 methods for comma versus 15,677 in the fixture, and 4,662 for read versus 4,661. Exact counts agreed for both. Neither is used to select the two profiled members. No fixture was overwritten. The official live dexdump check still requires Android build tools and the matching control APK.
+
+## PR #186 follow-up on audit/community-dec13 (2026-12-14 UTC)
+
+The [review register](docs/upstream-2026-12-13.csv) supersedes the initial December 13 triage. All 210 source SHAs have a disposition. ADAPTED counts upstream contributions, including overlapping contributions to one implementation. KEEP_LOCAL retains an intentional Community difference. EQUIVALENT covers only the behavior named in that row. MERGE_REVIEW counts merge nodes separately. Candidate paths are name matches, not the implementation inventory. Use the PR diff for actual changes. Each source link carries its original authorship and license. The implementation is Community Java, with no upstream binary or runtime import.
+
+- 7ba317a added APK loss recovery, inherited preference hooks, tab and timestamp fixes, status tap selection, preview cancellation, profile save admission, proximity lock handling and row-binding guards. Its Android checks passed. The follow-up changes contact lookup so that a cold or unavailable database does not count as proof of an unsaved caller. A call can ring while contacts are unavailable in ONLY_UNKNOWN mode. Explicit rules still take precedence for identified phone contacts.
+- The provider client closes unstable handles without replay. MenuHome requires acknowledged writes and matching reads before restart. Private contact editing retains unrelated JSON fields. Structural misses are cached for RecoverDeleteForMe, and an ambiguous contact display name cannot disable the other contact accessors. The companion updater verifies same-UID profile scope and stages a unique non-world-writable file. No new root operation or change to signature, digest or downgrade policy.
+- Local checks include the provider harness with failed acquisition, dead binder and denied secret writes, both database migration suites, Glass and composer regression scripts, inventory, anchor census and Java selector tests. Android results are attached to the exact head in GitHub Actions. All physical cases are NOT_TESTED. No new host approval.
+- Deferred technical work covers pending status transfer and temporary file ownership (71f2a15, 089cbf3), extra locked-chat surfaces (1027217, 05338d5), and 2.26.48 (c380b07). Obtain matched host fixtures for these paths. Current downloads require local host media. No alternate downloader, speculative push hook, or support-list change. Optional features such as Seen Trace, cross-clone export, extra Tasker broadcasts and theme replacement remain separate decisions.
+
+### Acceptance on 2.26.38.74 and 2.26.46.82
+
+1. Cold start and restart. Toggle Ghost, DND, Freeze and Hide Delivered individually. Confirm a failed provider write never restarts the host. Check saved numeric names, LID-only contacts, an unknown caller and calls during startup.
+2. Use synthetic direct/group messages and two consenting peers. Compare delivery, read, played and status after reconnect. Test repeated edits, revoke history, double taps after scrolling and rebind, and VO1 menu on first open.
+3. Open a preview, dismiss while loading, switch status before tapping Download and verify media identity. Check profile double taps, voice playback and call proximity, HD disabled and enabled, actual 60 FPS, the existing viewer and gallery.
+4. Verify explicit hidden Updates with IGStatus, Groups navigation and Glass. Test only a verified upgrade in a disposable work profile when testing the optional root updater. Never use a production downgrade as a test.
+
+## Selective upstream review (2026-12-13)
+
+PR #186 on `audit/community-dec13` from 9198c51b, review only. [Commit inventory](docs/upstream-2026-12-13.csv) covers WaEnhancerX main..nightly (122), Waenhancer-Dev 6c4ee436 inclusive through 88f9e7dc (86, intentionally overlaps November ports), and both archived Mubashar commits. Entries are triage, not proof of parity. Symbols and same-name path hints come from first-parent patches and filename matching. Patch equivalents use stable patch IDs. Merge resolution and semantic duplicates still need review. ADAPTED refers to this branch, PRIOR_SCOPE only to the documented subset.
+
+- Dev4Mod bfcefa1b and Obegg 4823ecaa (GPL-3.0). Resolve a single referenced instance long instead of A00. Reject ambiguity at feature installation. Scope property 14447 to video and restore its previous state on installation failure.
+- TheKillerMax deb48b7f and 570366 (Apache-2.0). Independent Community implementations of unknown played protection and status failure redaction. No upstream files imported. Unknown type may withhold unrelated played receipts when any played privacy option is on. Known types retain existing policy. Missing keys or phone JIDs skip history writes after suppression. Check LID-only records on device.
+- Local checks passed: Java syntax, inventory (70 registrations, 2754 sites), 11 policy and selector tests via a temporary Java assertion runner, 5 migration tests and 16 compatibility tests (one skipped). Gradle distribution unreachable locally. See PR Actions for Android build, unit tests and lint.
+- Physical NOT_TESTED on both consumer builds (2.26.38.74 and 2.26.46.82). Verify edit chronology after restart, negative ambiguous field fixture, HD off/on plus rollback and actual frame cadence, status provider denial without paths in logs, and peer played state with audio/once/Ghost on and off across reconnect. No Business or new version claim. Next review unresolved JID and history collisions, pending status ownership and replaced APK cache recovery. Preserve current runtime, private storage and Glass.
 
 ## Media viewer redesign & View Once thumbnail integration (2026-12-11)
 

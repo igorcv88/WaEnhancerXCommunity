@@ -45,9 +45,7 @@ public class ProviderClient extends BaseClient {
         CompletableFuture.runAsync(() -> {
             WaeIIFace candidate = null;
             try {
-                var result = context.getContentResolver().call(
-                        Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".hookprovider"),
-                        "getHookBinder", null, null);
+                var result = HookProviderIpc.call(context, "getHookBinder", null);
                 var binder = result == null ? null : result.getBinder("binder");
                 if (binder != null && binder.pingBinder()) {
                     candidate = WaeIIFace.Stub.asInterface(binder);

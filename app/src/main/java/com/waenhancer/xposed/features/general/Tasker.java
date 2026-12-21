@@ -35,7 +35,7 @@ import de.robv.android.xposed.XposedHelpers;
 
 public class Tasker extends Feature {
     private static FMessageWpp fMessage;
-    private static boolean taskerEnabled;
+    private static volatile boolean taskerEnabled;
     // Timestamp of last successful notification-reply send, used for deduplication
     static volatile long lastNotificationReplyTime = 0;
 
@@ -173,7 +173,7 @@ public class Tasker extends Feature {
                         sendToAllowedPackages(intent);
                     });
                 } catch (Throwable t) {
-                    XposedBridge.log("[WaEnhancerX] Tasker receive message hook error: " + t.getMessage());
+                    XposedBridge.log("[WaEnhancerX] Tasker receive message hook error: " + t.getClass().getSimpleName());
                 }
             }
         });
@@ -286,7 +286,7 @@ public class Tasker extends Feature {
             extras.putString("messagePreview", messagePreview);
             context.getContentResolver().call(uri, "log_tasker_event", null, extras);
         } catch (Throwable t) {
-            XposedBridge.log("[WaEnhancerX] Failed to log tasker event via provider: " + t.getMessage());
+            XposedBridge.log("[WaEnhancerX] Failed to log tasker event via provider: " + t.getClass().getSimpleName());
         }
     }
 
@@ -312,7 +312,7 @@ public class Tasker extends Feature {
                 }
             });
         } catch (Throwable t) {
-            XposedBridge.log("[WaEnhancerX] Failed to hook Conversation onCreate: " + t.getMessage());
+            XposedBridge.log("[WaEnhancerX] Failed to hook Conversation onCreate: " + t.getClass().getSimpleName());
         }
     }
 

@@ -202,6 +202,21 @@ public final class PreferenceSchema {
         add(entries, "liquid_glass_optics_profile", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
         add(entries, "liquid_glass_optics_displacement", Type.FLOAT, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
         add(entries, "liquid_glass_renderer", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
+        // LiquidGlassMaterials: global and per-surface OneMate material overrides, read by
+        // AppLiquidGlass once per resume. Missing keys inherit; all are exported settings.
+        // Spelled out here: this class is also compiled on its own (tools/test_app_only_runtime.py),
+        // without the theme package. LiquidGlassMaterialsTest checks it matches allKeys().
+        for (String layer : new String[]{"global", "conversation_header", "composer", "toolbars", "search",
+                "fab", "quotes", "bubbles_outgoing", "bubbles_incoming", "cards", "panels"}) {
+            for (String param : new String[]{"blur", "edge_band", "edge_strength", "core", "tint", "body_light",
+                    "rim", "rim_width", "dynamic_light", "bevel_light", "dispersion", "top_wash"}) {
+                add(entries, "liquid_glass_material_" + layer + "_" + param,
+                        Type.FLOAT, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
+            }
+        }
+        add(entries, "liquid_glass_segmented_chrome", Type.BOOLEAN, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
+        add(entries, "liquid_glass_material_profile", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
+        add(entries, "liquid_glass_material_previous", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
         add(entries, "glass_dialogs", Type.BOOLEAN, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
         add(entries, "glass_dialogs_variant", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);
         add(entries, "floating_bottom_bar_height_mode", Type.STRING, Sensitivity.PUBLIC_SETTING, Store.PUBLIC);

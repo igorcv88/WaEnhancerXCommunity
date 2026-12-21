@@ -531,24 +531,29 @@ public class HideSeen extends Feature {
 
     private void processSenderPlayed(XC_MethodHook.MethodHookParam param, FMessageWpp fMessage) {
         int mediaType = fMessage.getMediaType();
-        boolean isHide = false;
+        boolean unknown = ReceiptPolicy.suppressUnknownPlayed(mediaType, hideAudioSeen, hideOnceSeen, ghostMode);
+        boolean hide = unknown || shouldHideViewOnce(fMessage) || shouldHideVoiceNote(mediaType);
+        if (hide) param.setResult(null);
 
-        if (shouldHideViewOnce(fMessage)) {
-            param.setResult(null);
-            isHide = true;
-        } else if (shouldHideVoiceNote(mediaType)) {
-            param.setResult(null);
-            isHide = true;
+        // A missing identity or a failed local write must not undo suppression.
+        try {
+            FMessageWpp.Key key = fMessage.getKey();
+            if (key == null || key.remoteJid == null || TextUtils.isEmpty(key.messageID)) return;
+            String phoneRaw = key.remoteJid.getPhoneRawString();
+            if (TextUtils.isEmpty(phoneRaw)) return;
+            if (hide) {
+                MessageHistory.getInstance().insertHideSeenMessage(
+                        phoneRaw, key.messageID, MessageHistory.MessageType.MESSAGE_TYPE, false);
+            } else if (!hideOnceSeen && !ghostMode && fMessage.isViewOnce()) {
+                MessageHistory.getInstance().updateViewedMessage(
+                        phoneRaw, key.messageID, MessageHistory.MessageType.VIEW_ONCE_TYPE, true);
+                MessageHistory.getInstance().updateViewedMessage(
+                        phoneRaw, key.messageID, MessageHistory.MessageType.MESSAGE_TYPE, true);
+            }
+            HideSeenView.updateAllBubbleViews();
+        } catch (RuntimeException failure) {
+            diagnosticDegraded();
         }
-
-        FMessageWpp.Key key = fMessage.getKey();
-        if (isHide) {
-            MessageHistory.getInstance().insertHideSeenMessage(
-                    key.remoteJid.getPhoneRawString(), key.messageID, MessageHistory.MessageType.MESSAGE_TYPE, false);
-        }
-
-        handleViewOnceViewed(fMessage, key);
-        HideSeenView.updateAllBubbleViews();
     }
 
     private boolean shouldHideViewOnce(FMessageWpp fMessage) {
@@ -557,15 +562,6 @@ public class HideSeen extends Feature {
 
     private boolean shouldHideVoiceNote(int mediaType) {
         return (hideAudioSeen || ghostMode) && mediaType == MEDIA_TYPE_VOICE_NOTE;
-    }
-
-    private void handleViewOnceViewed(FMessageWpp fMessage, FMessageWpp.Key key) {
-        if (fMessage.isViewOnce() && !hideOnceSeen && !ghostMode) {
-            String phoneRaw = key.remoteJid.getPhoneRawString();
-            String messageId = key.messageID;
-            MessageHistory.getInstance().updateViewedMessage(phoneRaw, messageId, MessageHistory.MessageType.VIEW_ONCE_TYPE, true);
-            MessageHistory.getInstance().updateViewedMessage(phoneRaw, messageId, MessageHistory.MessageType.MESSAGE_TYPE, true);
-        }
     }
 
     @NonNull

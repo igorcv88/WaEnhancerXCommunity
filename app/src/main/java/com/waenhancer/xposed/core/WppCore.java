@@ -65,7 +65,9 @@ public class WppCore {
     public static android.content.SharedPreferences waePrefs;
     private static Object mStartUpConfig;
     private static Object mActionUser;
-    private static SQLiteDatabase mWaDatabase;
+    private static volatile SQLiteDatabase mWaDatabase;
+    private static final java.util.concurrent.atomic.AtomicBoolean openingContacts =
+            new java.util.concurrent.atomic.AtomicBoolean();
     public static BaseClient client;
     private static Object mCachedMessageStore;
     private static Class<?> mSettingsNotificationsClass;
@@ -428,15 +430,25 @@ public class WppCore {
     }
 
     public static void loadWADatabase() {
-        if (mWaDatabase != null)
-            return;
-        CompletableFuture.runAsync(() -> {
-            var dataDir = Utils.getApplication().getFilesDir().getParentFile();
-            var database = new File(dataDir, "databases/wa.db");
-            if (database.exists()) {
-                mWaDatabase = SQLiteDatabase.openDatabase(database.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
-            }
-        });
+        if (mWaDatabase != null || !openingContacts.compareAndSet(false, true)) return;
+        try {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    if (mWaDatabase != null) return;
+                    File database = new File(Utils.getAccountDataDir(), "databases/wa.db");
+                    if (database.isFile()) {
+                        mWaDatabase = SQLiteDatabase.openDatabase(database.getAbsolutePath(), null,
+                                SQLiteDatabase.OPEN_READONLY);
+                    }
+                } catch (RuntimeException unavailable) {
+                    // Retry on a later lookup. Never use another account's contacts.
+                } finally {
+                    openingContacts.set(false);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            openingContacts.set(false);
+        }
     }
 
     public static Activity getCurrentActivity() {
@@ -599,25 +611,35 @@ public class WppCore {
     }
 
     @NonNull
+    /** ONLY_UNKNOWN needs a successful lookup. A cold or unavailable database proves nothing. */
+    public static boolean isConfirmedUnsaved(FMessageWpp.UserJid jid) {
+        if (jid == null) return false;
+        loadWADatabase();
+        var db = mWaDatabase;
+        if (db == null) return false;
+        try {
+            return ContactLookup.confirmedUnsaved(jid.getPhoneRawString(), jid.getUserRawString(), id -> {
+                try (var cursor = db.rawQuery(
+                        "SELECT 1 FROM wa_contacts WHERE jid = ? AND raw_contact_id > 0 LIMIT 1",
+                        new String[]{id})) {
+                    return cursor.moveToFirst();
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     public static String getSContactName(FMessageWpp.UserJid userJid, boolean saveOnly) {
         loadWADatabase();
-        if (mWaDatabase == null || userJid == null)
-            return "";
-        String selection;
-        if (saveOnly) {
-            selection = "jid = ? AND raw_contact_id > 0";
-        } else {
-            selection = "jid = ?";
+        if (mWaDatabase == null || userJid == null) return "";
+        String rawJid = userJid.getPhoneRawString();
+        if (rawJid == null) return "";
+        String selection = saveOnly ? "jid = ? AND raw_contact_id > 0" : "jid = ?";
+        try (var cursor = mWaDatabase.query("wa_contacts", new String[]{"display_name"}, selection,
+                new String[]{rawJid}, null, null, null)) {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getString(0) : "";
         }
-        String name = null;
-        var rawJid = userJid.getPhoneRawString();
-        var cursor = mWaDatabase.query("wa_contacts", new String[]{"display_name"}, selection,
-                new String[]{rawJid}, null, null, null);
-        if (cursor.moveToFirst()) {
-            name = cursor.getString(0);
-            cursor.close();
-        }
-        return name == null ? "" : name;
     }
 
     @NonNull
@@ -625,15 +647,12 @@ public class WppCore {
         loadWADatabase();
         if (mWaDatabase == null || userJid.isNull())
             return "";
-        String name = null;
-        var rawJid = userJid.getPhoneRawString();
-        var cursor2 = mWaDatabase.query("wa_vnames", new String[]{"verified_name"}, "jid = ?",
-                new String[]{rawJid}, null, null, null);
-        if (cursor2.moveToFirst()) {
-            name = cursor2.getString(0);
-            cursor2.close();
+        String rawJid = userJid.getPhoneRawString();
+        if (rawJid == null) return "";
+        try (var cursor = mWaDatabase.query("wa_vnames", new String[]{"verified_name"}, "jid = ?",
+                new String[]{rawJid}, null, null, null)) {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getString(0) : "";
         }
-        return name == null ? "" : name;
     }
 
     public static Object getFMessageFromKey(Object messageKey) {

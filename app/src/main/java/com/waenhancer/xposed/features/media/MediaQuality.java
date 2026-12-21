@@ -66,10 +66,13 @@ public class MediaQuality extends Feature {
                 // 5549 only feeds the status HD option; 14447 selects the host's native profile
                 // path (8hD.A02). Both stay inside the video gate so that turning HD off restores
                 // the native behavior of every other feature.
+                var previousCalculation = Others.propsBoolean.put(14447, false);
+                video.onRollback(() -> {
+                    if (previousCalculation == null) Others.propsBoolean.remove(14447, false);
+                    else Others.propsBoolean.replace(14447, false, previousCalculation);
+                });
                 Others.propsBoolean.put(5549, true);
                 video.onRollback(() -> Others.propsBoolean.remove(5549));
-                Others.propsBoolean.put(14447, false);
-                video.onRollback(() -> Others.propsBoolean.remove(14447));
 
                 var ProcessVideoQualityClass = Unobfuscator.loadProcessVideoQualityClass(classLoader);
                 var videoMethod = Unobfuscator.loadMediaQualityVideoMethod2(classLoader);

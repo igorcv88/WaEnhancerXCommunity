@@ -60,7 +60,7 @@ public class DownloadViewOnce extends Feature {
         if (TextUtils.isEmpty(error)) {
             Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.saved_to) + dest, Toast.LENGTH_LONG);
         } else {
-            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.error_when_saving_try_again) + ":" + error, Toast.LENGTH_LONG);
+            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.error_when_saving_try_again), Toast.LENGTH_LONG);
         }
     }
 
@@ -139,14 +139,14 @@ public class DownloadViewOnce extends Feature {
                                 }
                                 downloadFile(fMessage.getKey().remoteJid, file);
                             } catch (Exception e) {
-                                Utils.showToast(e.getMessage(), Toast.LENGTH_LONG);
+                                Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(Utils.getApplication(), R.string.error_when_saving_try_again), Toast.LENGTH_LONG);
                             }
                             return true;
                         });
                     }
                 });
             } catch (Throwable t) {
-                XposedBridge.log("WaEnhancer: DownloadViewOnce (Media Activity) hook failed: " + t.getMessage());
+                XposedBridge.log("WaEnhancer: DownloadViewOnce (Media Activity) hook failed: " + t.getClass().getSimpleName());
             }
 
             try {
@@ -203,8 +203,8 @@ public class DownloadViewOnce extends Feature {
                                             }
                                             downloadFile(fmessage.getKey().remoteJid, file);
                                         } catch (Exception e) {
-                                            XposedBridge.log("[WAEX] DownloadViewOnce Error: " + e.getMessage());
-                                            Utils.showToast(e.getMessage(), Toast.LENGTH_LONG);
+                                            XposedBridge.log("[WAEX] DownloadViewOnce Error: " + e.getClass().getSimpleName());
+                                            Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(Utils.getApplication(), R.string.error_when_saving_try_again), Toast.LENGTH_LONG);
                                         }
                                     });
                                     return true;
@@ -212,8 +212,15 @@ public class DownloadViewOnce extends Feature {
                             }
                         });
             } catch (Throwable t) {
-                XposedBridge.log("WaEnhancer: DownloadViewOnce (View Once Activity) hook failed: " + t.getMessage());
+                XposedBridge.log("WaEnhancer: DownloadViewOnce (View Once Activity) hook failed: " + t.getClass().getSimpleName());
             }
+            // Installation can finish after the current screen has built its menu.
+            var visible = WppCore.getCurrentActivity();
+            if (visible != null) visible.runOnUiThread(() -> {
+                if (visible == WppCore.getCurrentActivity() && !visible.isFinishing() && !visible.isDestroyed()) {
+                    visible.invalidateOptionsMenu();
+                }
+            });
         }
     }
 

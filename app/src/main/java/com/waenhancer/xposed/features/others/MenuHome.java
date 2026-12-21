@@ -335,35 +335,35 @@ public class MenuHome extends Feature {
         });
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean togglePending = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static void showSaveFailure(Activity activity) {
+        Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(activity,
+                R.string.error_when_saving_try_again, "Error when saving, try again"), Toast.LENGTH_LONG);
+    }
+
     private void showToggleDialog(Activity activity, String title, String key, boolean current) {
         new AlertDialogWpp(activity)
             .setTitle(title)
             .setMessage(com.waenhancer.xposed.core.FeatureLoader.getModuleString(activity, R.string.restart_wpp, 
                 "It is necessary to restart WhatsApp for the changes in WaEnhancer X to take effect.\n\nDo you want to restart?"))
             .setPositiveButton(com.waenhancer.xposed.core.FeatureLoader.getModuleString(activity, android.R.string.ok, "OK"), (dialog, which) -> {
-                if ("ghostmode_actual".equals(key) || "dndmode_actual".equals(key) || "freezelastseen".equals(key) || "hidereceipt".equals(key)) {
-                    if (prefs instanceof com.waenhancer.xposed.bridge.client.ProviderSharedPreferences) {
-                        prefs.edit().putBoolean(key, !current).commit();
-                    } else {
-                        try {
-                            android.os.Bundle extras = new android.os.Bundle();
-                            extras.putString("key", key);
-                            extras.putString("type", "boolean");
-                            extras.putBoolean("value", !current);
-                            activity.getContentResolver().call(
-                                android.net.Uri.parse("content://" + com.waenhancer.BuildConfig.APPLICATION_ID + ".hookprovider"),
-                                "put_preference",
-                                null,
-                                extras
-                            );
-                        } catch (Throwable t) {
-                            de.robv.android.xposed.XposedBridge.log("[WAEX] Failed to write preference via provider: " + t.getMessage());
-                        }
-                    }
-                } else {
-                    WppCore.setPrivBooleanSync(key, !current);
+                if (!togglePending.compareAndSet(false, true)) return;
+                try {
+                    Utils.getExecutor().execute(() -> {
+                        boolean saved = com.waenhancer.xposed.bridge.client.HookProviderIpc.writeBoolean(
+                                activity.getApplicationContext(), key, !current);
+                        activity.runOnUiThread(() -> {
+                            togglePending.set(false);
+                            if (activity.isFinishing() || activity.isDestroyed()) return;
+                            if (saved) Utils.doRestart(activity);
+                            else showSaveFailure(activity);
+                        });
+                    });
+                } catch (RuntimeException rejected) {
+                    togglePending.set(false);
+                    showSaveFailure(activity);
                 }
-                Utils.doRestart(activity);
             })
             .setNegativeButton(com.waenhancer.xposed.core.FeatureLoader.getModuleString(activity, android.R.string.cancel, "Cancel"), null)
             .show();

@@ -193,6 +193,7 @@ public class SharedPreferencesWrapper implements SharedPreferences {
             }
         };
 
+        var installed = new HashSet<java.lang.reflect.Method>();
         for (var sharedPreferencesClass : sharedPreferencesClasses) {
             if (sharedPreferencesClass == null) continue;
             if (SharedPreferencesWrapper.class.getName().equals(sharedPreferencesClass.getName())) continue;
@@ -200,31 +201,33 @@ public class SharedPreferencesWrapper implements SharedPreferences {
             // missing getter must not abort hooking the remaining implementations.
             int modifiers = sharedPreferencesClass.getModifiers();
             if (java.lang.reflect.Modifier.isAbstract(modifiers) || sharedPreferencesClass.isInterface()) continue;
-            hookIfPresent(sharedPreferencesClass, "getString", getStringHook, String.class, String.class);
-            hookIfPresent(sharedPreferencesClass, "getStringSet", getStringHook, String.class, Set.class);
-            hookIfPresent(sharedPreferencesClass, "getInt", getIntHook, String.class, int.class);
-            hookIfPresent(sharedPreferencesClass, "getLong", getLongHook, String.class, long.class);
-            hookIfPresent(sharedPreferencesClass, "getFloat", getFloatHook, String.class, float.class);
-            hookIfPresent(sharedPreferencesClass, "getBoolean", getBooleanHook, String.class, boolean.class);
-            hookIfPresent(sharedPreferencesClass, "contains", containsHook, String.class);
-            hookIfPresent(sharedPreferencesClass, "getAll", getAllHook);
+            hookIfPresent(installed, sharedPreferencesClass, "getString", getStringHook, String.class, String.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getStringSet", getStringHook, String.class, Set.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getInt", getIntHook, String.class, int.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getLong", getLongHook, String.class, long.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getFloat", getFloatHook, String.class, float.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getBoolean", getBooleanHook, String.class, boolean.class);
+            hookIfPresent(installed, sharedPreferencesClass, "contains", containsHook, String.class);
+            hookIfPresent(installed, sharedPreferencesClass, "getAll", getAllHook);
         }
     }
 
-    private static void hookIfPresent(Class<?> owner, String name, XC_MethodHook hook, Class<?>... params) {
+    private static void hookIfPresent(Set<java.lang.reflect.Method> installed, Class<?> owner,
+                                      String name, XC_MethodHook hook, Class<?>... params) {
         try {
-            XposedHelpers.findAndHookMethod(owner, name, (Object[]) appendHook(params, hook));
+            var method = owner.getMethod(name, params);
+            var declaring = method.getDeclaringClass();
+            if (declaring.getClassLoader() != owner.getClassLoader()
+                    || declaring == SharedPreferencesWrapper.class
+                    || java.lang.reflect.Modifier.isAbstract(method.getModifiers())
+                    || java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                    || installed.contains(method)) return;
+            XposedBridge.hookMethod(method, hook);
+            installed.add(method);
         } catch (Throwable missing) {
             XposedBridge.log("[WAE] SharedPreferencesWrapper: " + owner.getName() + "#" + name
                     + " not hooked (" + missing.getClass().getSimpleName() + ")");
         }
-    }
-
-    private static Object[] appendHook(Class<?>[] params, XC_MethodHook hook) {
-        Object[] result = new Object[params.length + 1];
-        System.arraycopy(params, 0, result, 0, params.length);
-        result[params.length] = hook;
-        return result;
     }
 
     public static void addHook(SPrefHook hook) {

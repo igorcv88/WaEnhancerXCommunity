@@ -36,6 +36,21 @@ public class MenuStatusListener extends Feature {
     public static int currentIndex = -1;
 
     private static Field currentIndexField = null;
+    private static volatile Field playbackListField;
+
+    /** A reused menu can still hold the item from a previous swipe. */
+    public static Object selectedAtTap(Object fragment) {
+        Field field = playbackListField;
+        if (field == null || fragment == null) return null;
+        try {
+            Integer index = resolveCurrentIndex(fragment);
+            Object value = field.get(fragment);
+            if (!(value instanceof List<?> rows) || index == null || index < 0 || index >= rows.size()) return null;
+            return rows.get(index);
+        } catch (IllegalAccessException | RuntimeException unavailable) {
+            return null;
+        }
+    }
 
     /** Snapshot only; callers register through registerStatusListener. */
     public static synchronized LinkedHashSet<OnMenuItemStatusListener> getMenuStatuses() {
@@ -118,6 +133,7 @@ public class MenuStatusListener extends Feature {
         final Class<?> contactFragClass = statusPlaybackContactFragmentClass;
 
         Field listStatusField = ReflectionUtils.getFieldByExtendType(contactFragClass, List.class);
+        playbackListField = listStatusField;
 
         XposedBridge.hookMethod(menuStatusMethod, new XC_MethodHook() {
             @Override
@@ -227,7 +243,7 @@ public class MenuStatusListener extends Feature {
                             menuItem = menuStatus.addMenu(
                                     waeSubMenu, currentStatusItem, fMessageList, finalIndex);
                         } catch (Throwable failure) {
-                            XposedBridge.log("WaEnhancer: status menu feature unavailable: " + failure);
+                            XposedBridge.log("WaEnhancer: status menu feature unavailable: " + failure.getClass().getSimpleName());
                             continue;
                         }
                         if (menuItem == null) {
@@ -239,7 +255,7 @@ public class MenuStatusListener extends Feature {
                                 menuStatus.onClick(
                                         item, fragmentInstance, currentStatusItem, fMessageList, finalIndex);
                             } catch (Throwable failure) {
-                                XposedBridge.log("WaEnhancer: status menu feature action failed: " + failure);
+                                XposedBridge.log("WaEnhancer: status menu feature action failed: " + failure.getClass().getSimpleName());
                             }
                             return true;
                         });
@@ -249,7 +265,7 @@ public class MenuStatusListener extends Feature {
                         menu.removeItem(0x7EAD0012);
                     }
                 } catch (Throwable t) {
-                    XposedBridge.log("[WAEX] MenuStatusListener error in hook: " + t);
+                    XposedBridge.log("[WAEX] MenuStatusListener error in hook: " + t.getClass().getSimpleName());
                 }
             }
         });
