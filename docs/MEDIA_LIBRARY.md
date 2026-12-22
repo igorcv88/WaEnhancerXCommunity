@@ -342,7 +342,7 @@ expected test fail (2 failures), confirming the tests discriminate.
 
 ## Device validation still required
 
-Nothing below has been observed on a phone. Each item names what proves it.
+The owner approved bubble replacement, scroll stability and the view-once category on device; the remaining details below have not been individually observed on a phone. Each item names what proves it.
 
 1. `MediaLibraryHook` installs on WhatsApp 2.26.38.74: LSPosed log has no `MediaLibrary … unavailable`.
 2. **Keep in library** appears in the media viewer menu for a conventional photo and video, own and

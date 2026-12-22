@@ -8,7 +8,7 @@ PR #192 on `feat/conversation-clear-glass-controls`. The supplied recording show
 
 ## Liquid Glass material layers and segmented chat chrome (2026-12-18)
 
-Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
+Branch `feat/conversation-clear-glass-controls`, draft PR #192 (preview only, no release). Full notes and the physical test list are in [docs/LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md](../LIQUID_GLASS_CLEAR_CONTROLS_2026-12-18.md).
 
 - **P0 (capture fidelity).** Static analysis found no path that makes glass bubbles native inside the header or composer capture. Rows re-record on their own canvas and the capture replays their nodes. No guard was changed, and the PR #180 fix was kept. Device proof uses the `WAEXPaneRaw`/`WAEXPaneBlur` log tags and the `Native.CAPTURE` counters, all NOT_TESTED.
 - **P1 (material layers).** There is a global layer and one layer per role for 12 parameters, under `liquid_glass_material_<layer>_<param>`.
@@ -35,7 +35,7 @@ This supersedes the initial single-long timestamp rule and the previously deferr
 
 ## PR #186 follow-up on audit/community-dec13 (2026-12-14 UTC)
 
-The [review register](docs/upstream-2026-12-13.csv) supersedes the initial December 13 triage. All 210 source SHAs have a disposition. ADAPTED counts upstream contributions, including overlapping contributions to one implementation. KEEP_LOCAL retains an intentional Community difference. EQUIVALENT covers only the behavior named in that row. MERGE_REVIEW counts merge nodes separately. Candidate paths are name matches, not the implementation inventory. Use the PR diff for actual changes. Each source link carries its original authorship and license. The implementation is Community Java, with no upstream binary or runtime import.
+The [review register](../upstream-2026-12-13.csv) supersedes the initial December 13 triage. All 210 source SHAs have a disposition. ADAPTED counts upstream contributions, including overlapping contributions to one implementation. KEEP_LOCAL retains an intentional Community difference. EQUIVALENT covers only the behavior named in that row. MERGE_REVIEW counts merge nodes separately. Candidate paths are name matches, not the implementation inventory. Use the PR diff for actual changes. Each source link carries its original authorship and license. The implementation is Community Java, with no upstream binary or runtime import.
 
 - 7ba317a added APK loss recovery, inherited preference hooks, tab and timestamp fixes, status tap selection, preview cancellation, profile save admission, proximity lock handling and row-binding guards. Its Android checks passed. The follow-up changes contact lookup so that a cold or unavailable database does not count as proof of an unsaved caller. A call can ring while contacts are unavailable in ONLY_UNKNOWN mode. Explicit rules still take precedence for identified phone contacts.
 - The provider client closes unstable handles without replay. MenuHome requires acknowledged writes and matching reads before restart. Private contact editing retains unrelated JSON fields. Structural misses are cached for RecoverDeleteForMe, and an ambiguous contact display name cannot disable the other contact accessors. The companion updater verifies same-UID profile scope and stages a unique non-world-writable file. No new root operation or change to signature, digest or downgrade policy.
@@ -51,7 +51,7 @@ The [review register](docs/upstream-2026-12-13.csv) supersedes the initial Decem
 
 ## Selective upstream review (2026-12-13)
 
-PR #186 on `audit/community-dec13` from 9198c51b, review only. [Commit inventory](docs/upstream-2026-12-13.csv) covers WaEnhancerX main..nightly (122), Waenhancer-Dev 6c4ee436 inclusive through 88f9e7dc (86, intentionally overlaps November ports), and both archived Mubashar commits. Entries are triage, not proof of parity. Symbols and same-name path hints come from first-parent patches and filename matching. Patch equivalents use stable patch IDs. Merge resolution and semantic duplicates still need review. ADAPTED refers to this branch, PRIOR_SCOPE only to the documented subset.
+PR #186 on `audit/community-dec13` from 9198c51b, review only. [Commit inventory](../upstream-2026-12-13.csv) covers WaEnhancerX main..nightly (122), Waenhancer-Dev 6c4ee436 inclusive through 88f9e7dc (86, intentionally overlaps November ports), and both archived Mubashar commits. Entries are triage, not proof of parity. Symbols and same-name path hints come from first-parent patches and filename matching. Patch equivalents use stable patch IDs. Merge resolution and semantic duplicates still need review. ADAPTED refers to this branch, PRIOR_SCOPE only to the documented subset.
 
 - Dev4Mod bfcefa1b and Obegg 4823ecaa (GPL-3.0). Resolve a single referenced instance long instead of A00. Reject ambiguity at feature installation. Scope property 14447 to video and restore its previous state on installation failure.
 - TheKillerMax deb48b7f and 570366 (Apache-2.0). Independent Community implementations of unknown played protection and status failure redaction. No upstream files imported. Unknown type may withhold unrelated played receipts when any played privacy option is on. Known types retain existing policy. Missing keys or phone JIDs skip history writes after suppression. Check LID-only records on device.
@@ -112,9 +112,9 @@ PR #186 on `audit/community-dec13` from 9198c51b, review only. [Commit inventory
 
 - PR [#180](https://github.com/igorcv88/WaEnhancerXCommunity/pull/180), branch `fix/liquid-glass-perimeter`, now integrates `master@0128d63f` with #179. The owner approved the physical test and authorized merging into master and dispatching the stable APK release. The expanded FMX header, compact header and composer use the shared pane. Run the existing PR checks on the combined tree before merging.
 - OneMate records padded inputs with exact placement, preserves blur and tint, and applies a bounded refraction band plus local incident lighting. Coverage recovery uses only the same blurred source. The approved navigation body and selected capsule use their existing optical profiles.
-- [Audit and physical checks](docs/GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
+- [Audit and physical checks](../GLASS_PERIMETER.md) record the reference SHA, observed routes, test commands and the unresolved on-device distinction between source coverage, native clipping and the area outside the composer's silhouette. Full Android checks and preview signing run in existing PR CI.
 
-- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The owner approved the physical result of the signed follow-up. The combined tree is subject to the existing PR checks. See the [three-stage audit and Inspector instructions](docs/GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
+- **P0 device follow-up on PR #180.** The S25 Ultra showed readable detail inside both left corners with the improved refraction. The previous shader allowed partly transparent blurred pixels to blend over the original sharp list and the View applied another mask. Conversation panes now back the raw replay with the native window/theme colour, let OneMate own final coverage, and resolve the blurred RGB before SRC_OVER. Explicit Classic keeps its separate path. The owner approved the physical result of the signed follow-up. The combined tree is subject to the existing PR checks. See the [three-stage audit and Inspector instructions](../GLASS_PERIMETER.md#p0-follow-up-after-the-s25-ultra-screenshots).
 
 ## FMX v2 conversation header glass (2026-11-29)
 
@@ -167,7 +167,7 @@ The previous generic padding path could schedule `setSelection` and cancel a dra
 ## WhatsApp consumer 2.26.46.82 preview (2026-11-27)
 
 - Draft PR [#177](https://github.com/igorcv88/WaEnhancerXCommunity/pull/177), branch `port/whatsapp-2.26.46.82`, based on master `5bf501ce2bb21235a110fc21f1f3611c52ec0dcb`. PR #175 and #176 were merged before this task. The owner explicitly superseded the ready-for-review preference in AGENTS.md. Keep this PR in draft pending physical validation. Merge is blocked by the owner instruction.
-- Pinned upstreams WaEnhancerX `9afc43d9582eb7afa84f9ce45eed746252332241`, legacy Mubashar-dev `0b2f729e91aa1b773cf38ead91ba7bdb3ad2392c`, Dev4Mod `1f581f4b76618a810a2ebfd0863c719a3cddaee7`. Adaptations, exclusions, actual tool versions, measured contracts, and physical steps are in [the compatibility report](docs/compatibility/whatsapp-2.26.46.82.md).
+- Pinned upstreams WaEnhancerX `9afc43d9582eb7afa84f9ce45eed746252332241`, legacy Mubashar-dev `0b2f729e91aa1b773cf38ead91ba7bdb3ad2392c`, Dev4Mod `1f581f4b76618a810a2ebfd0863c719a3cddaee7`. Adaptations, exclusions, actual tool versions, measured contracts, and physical steps are in [the compatibility report](../compatibility/whatsapp-2.26.46.82.md).
 - Exact consumer preview target with the ordinary resolver path, unique shared DexKit lookups, and guarded publication of the Groups tab. Preserved the control and existing module data paths.
 - Diagnostics now uses an authenticated session-specific provider write. The private snapshot that previously attempted generic put_preference could not reach the private store. Missing/legacy evidence is unknown. Diagnostic exercise state is scoped by the process/session, installed variant and allowed settings fingerprint. Report core misses and optional misses independently.
 - Recomputed both input JSONs. Verified 14 APK signatures and manifest/resource identities. Nine L1 queries returned one candidate on each host. Source inventory and physical matrix cover a larger scope, with unmeasured contracts explicitly pending. Android/LSPosed reflection, device L2–L5, and two-endpoint outcomes remain pending. Retain the existing signed-preview CI path.
@@ -610,7 +610,7 @@ Physical acceptance steps (after an Android build): install APK, select `iOS18.4
 
 ## Previous task — constrain bridge capabilities and restore Knox Matrix parity, 2026-10-22
 
-Branch `review/app-only-no-system-server-20261022`, PR [#96](https://github.com/igorcv88/WaEnhancerXCommunity/pull/96), security follow-up based on head `887b659db1a82c56361be14b1625765ca3b1a8ee`. No merge/public release/phone installation authorized. See [the app-only audit and follow-up](docs/APP_ONLY_REVIEW_2026-10-22.md).
+Branch `review/app-only-no-system-server-20261022`, PR [#96](https://github.com/igorcv88/WaEnhancerXCommunity/pull/96), security follow-up based on head `887b659db1a82c56361be14b1625765ca3b1a8ee`. No merge/public release/phone installation authorized. See [the app-only audit and follow-up](../APP_ONLY_REVIEW_2026-10-22.md).
 
 Fixed the UID-only file bridge: canonical primary shared-storage boundary, seven existing media-output categories and extension allowlists, read-only theme/selected-wallpaper images, write-only media outputs, O_NOFOLLOW and opened-descriptor validation before truncate/return. No listFiles capability; no production caller needs it. Configured download/wallpaper paths cannot authorize private module storage. HookProvider writes/removes only schema-known public non-secret keys and validates both declared/raw types. Private controls reuse the companion editor rather than silently editing a host-only mirror. Removed the three spoof controls from the raw injected settings JSON as well as prior XML/search changes.
 
@@ -833,7 +833,7 @@ Branch: `claude/liquid-glass-nav-bar-ktxdge`, based on `master@6ae90fb` (PR #84 
 
 Request: adopt OneMate's (kalicyh/OneMate) liquid navigation bar (a bubble that rises when pressed and can be dragged) and its glass material on every surface. The user's screenshots show the current app surfaces as dark, near-opaque slabs with a wide grey rim; they called the bar acceptable and the rest ugly.
 
-Implemented (full audit: [docs/ONEMATE_MATERIAL_2026-10-12.md](docs/ONEMATE_MATERIAL_2026-10-12.md)):
+Implemented (full audit: [docs/ONEMATE_MATERIAL_2026-10-12.md](../ONEMATE_MATERIAL_2026-10-12.md)):
 - `KyantLens`: the OneMate/Kyant0/miuix material as RenderEffects. Saturation 1.5 → 4dp blur (Skia radius solved for miuix sigma 4dp·0.45) → one AGSL pass with an inward circle-profile edge lens (24dp), a surface tint (40% at Liquid's recommended opacity, moved by the slider, clamped 0.12–0.85) and the miuix dual-peak BloomStroke rim. Ported from the Apache-2.0 upstreams, not from OneMate (which has no licence); NOTICE updated.
 - `GlassOptics.oneMate` and the new public key `liquid_glass_renderer` (default `onemate`; `classic` restores the previous renderer and every classic switch exactly). `LiveBackdrop` adds a OneMate capture path (1:1 + 3σ margin) for every pane/drawable surface; `LiquidLens.apply` installs it on the floating bar's and scroll button's BlurViews; `LiveBudget` charges 3 passes and the margin. Refused program → classic paths.
 - `BubbleMotion` (pure, tested) + `LiquidBubble` replace `LiquidMorph` on the bar's Liquid style under OneMate: rest tint; on press of the selected tab it rises to 78/56 with lens depth, dispersion 0.5, rim and inner shadow, the bar widens by 16dp; dragging follows with velocity squash and a 4dp rubber band; release selects the settled tab via its own click (a 700 ms guard ignores WhatsApp's stale selection report). Tapping another tab animates rise→travel→land. The bubble records only preceding siblings in the capture-excluded host (BlurView output + accent-filtered tab row).
@@ -870,7 +870,7 @@ Validation:
 - Debug APK: `com.waenhancer.community`, version `1.8.0-alpha1` / code `18001`, min API28 / compile API36, arm64-v8a and armeabi-v7a; 15,985,124 bytes. ZIP CRC and APK v2 signature verification passed. SHA-256 `ab841647c25940b50f7bd0e016567f078065bd40a0adb39dbebbce37d67058c4`. This is a debug-signed calibration build, not a release-key update.
 - No device, GPU readback, visual A/B, frame benchmark or energy experiment was performed in this environment. The lab provides the mechanism to collect that evidence on the S25 Ultra; a shader/JVM/build pass is not visual acceptance.
 
-Device next steps: [docs/GLASS_OPTICAL_CALIBRATION_2026-10-09.md](docs/GLASS_OPTICAL_CALIBRATION_2026-10-09.md) contains exact activation, diagnostic meanings, a compact A0–A6 matrix, native PNG/MTF instructions, capture and native-control regressions, and frame/GPU/energy acceptance. Run LIQUID, Headers/Input/Floating on, Search off, Clear off; compare baseline/balanced/strong/reconstruction before selecting a production material. Record APK SHA, module/WhatsApp versions, physical density/size and profile settings with each result. Validate actual alpha/colour/HWUI PSF and GPU cost, especially the new intermediate linear numeric contract, before declaring appearance complete.
+Device next steps: [docs/GLASS_OPTICAL_CALIBRATION_2026-10-09.md](../GLASS_OPTICAL_CALIBRATION_2026-10-09.md) contains exact activation, diagnostic meanings, a compact A0–A6 matrix, native PNG/MTF instructions, capture and native-control regressions, and frame/GPU/energy acceptance. Run LIQUID, Headers/Input/Floating on, Search off, Clear off; compare baseline/balanced/strong/reconstruction before selecting a production material. Record APK SHA, module/WhatsApp versions, physical density/size and profile settings with each result. Validate actual alpha/colour/HWUI PSF and GPU cost, especially the new intermediate linear numeric contract, before declaring appearance complete.
 
 ## Historical task — 2026-10-06
 
@@ -911,7 +911,7 @@ Here `viewed=true` records explicit authorization/request to release a receipt, 
 
 ## Upstream audit and compatible ports
 
-Full per-commit ledger: [docs/UPSTREAM_AUDIT_2026-10-06.md](docs/UPSTREAM_AUDIT_2026-10-06.md).
+Full per-commit ledger: [docs/UPSTREAM_AUDIT_2026-10-06.md](../UPSTREAM_AUDIT_2026-10-06.md).
 
 The previous original-upstream endpoint came from Community commit `26087b95`: `4d91b33cadd8d389e9b206ac9d31364152bd4460`. Audited `Dev4Mod/WaEnhancer` through `749c3cae4a1f1cffc2572a4a2365517ba6ce0322`, accounting for 55 subsequent commits, including the translation PR merge.
 
@@ -943,7 +943,7 @@ Next physical check on the affected build: hide delivered + blue on reply enable
 
 ## Unified review checkpoint — 2026-10-06
 
-Review base: `a951ab07`; current branch: `fix/unified-runtime-review`. Detailed findings, scope and acceptance: [docs/UNIFIED_RUNTIME_REVIEW_2026-10-06.md](docs/UNIFIED_RUNTIME_REVIEW_2026-10-06.md).
+Review base: `a951ab07`; current branch: `fix/unified-runtime-review`. Detailed findings, scope and acceptance: [docs/UNIFIED_RUNTIME_REVIEW_2026-10-06.md](../UNIFIED_RUNTIME_REVIEW_2026-10-06.md).
 
 Implemented:
 
@@ -1285,7 +1285,7 @@ Validation:
 - Full Gradle unit-test/APK command attempted; distribution download blocked (`Network is unreachable`, then proxy `Connection refused`). This environment has JDK 17, not the project's required JDK 21. No APK was produced. AGSL programs unchanged; no new GPU acceptance claim.
 - `git diff --check` clean. Workflows remain manual-only and none was dispatched.
 
-Acceptance and limits: [docs/GLASS_RECOVERY_ACCEPTANCE.md](docs/GLASS_RECOVERY_ACCEPTANCE.md). A neutral frame is permitted during a genuine unavailable-source/capture failure; persistent fallback after a successful same-root resume is a defect. No retained stale-image workaround, complete source ROI damage tracking, native backdrop experiment, SurfaceFlinger work, or measured energy reduction is claimed. Native geometry, same-process navigation, keyboard/recording transitions, visibility-epoch cleanup, screenshot recovery, and Battery Saver optics still require device verification. Build/test the branch with JDK 21 and a configured SDK before merging. Never merge or dispatch Actions without user instruction.
+Acceptance and limits: [docs/GLASS_RECOVERY_ACCEPTANCE.md](../GLASS_RECOVERY_ACCEPTANCE.md). A neutral frame is permitted during a genuine unavailable-source/capture failure; persistent fallback after a successful same-root resume is a defect. No retained stale-image workaround, complete source ROI damage tracking, native backdrop experiment, SurfaceFlinger work, or measured energy reduction is claimed. Native geometry, same-process navigation, keyboard/recording transitions, visibility-epoch cleanup, screenshot recovery, and Battery Saver optics still require device verification. Build/test the branch with JDK 21 and a configured SDK before merging. Never merge or dispatch Actions without user instruction.
 
 Publication: the user explicitly approved publication to `igorcv88/WaEnhancerXCommunity` on 2026-10-08. Branch `fix/glass-session-recovery` is published as ready-for-review PR #75: https://github.com/igorcv88/WaEnhancerXCommunity/pull/75. Implementation commit: `4d2fb1320a61df3ca88f14b07dda16fe9e0db732`; its tree exactly matches the locally tested tree `d75bb08e510d2ca385b3e6839db199c3c8838bd6`. Publication used the authenticated GitHub connection because local Git lacks write credentials. No merge or workflow dispatch occurred. The publication approval blocker is resolved; the remaining limits are the full APK build and physical acceptance checks listed above.
 
@@ -1309,7 +1309,7 @@ Validation:
 - Full `:app:testWhatsappDebugUnitTest :app:assembleWhatsappDebug --no-daemon` completed successfully. APK: `com.waenhancer.community`, version `1.8.0-alpha1` / code `18001`, arm64-v8a and armeabi-v7a, 15,750,083 bytes. APK v2 signature verification, ZIP CRC and 16 KB ZIP-alignment checks passed. SHA-256: `e94975b7b6482a9ee644bcc06d562c02967ca1c09e935e4155c34f50d782eb61`. This is a debug-signed APK (certificate SHA-256 `3ca8c723404e377a652d3f5f1c9c0c936fb2865f9702fbad6593b7aeff0d56a5`), not a release-key update for an installed release. No install or device run occurred. DexKit debug symbols could not be stripped without an NDK, so Gradle packaged that prebuilt library unchanged; the APK build still succeeded.
 - Partial changed-pipeline/API checks also passed; `git diff --check` is clean. Shader source comparison against `da95e7a` is unchanged. No workflow dispatch or merge.
 
-Remaining acceptance: install the appropriate signed test build on the S25 Ultra and run the focused navigation, keyboard/recording, Battery Saver, dropped-recording, late-source and mixed-budget scenarios in [docs/GLASS_RECOVERY_ACCEPTANCE.md](docs/GLASS_RECOVERY_ACCEPTANCE.md). Measure fallback frames and physical GPU/frame time rather than infer them from logical pass counts. Do not expand the architecture without new device evidence.
+Remaining acceptance: install the appropriate signed test build on the S25 Ultra and run the focused navigation, keyboard/recording, Battery Saver, dropped-recording, late-source and mixed-budget scenarios in [docs/GLASS_RECOVERY_ACCEPTANCE.md](../GLASS_RECOVERY_ACCEPTANCE.md). Measure fallback frames and physical GPU/frame time rather than infer them from logical pass counts. Do not expand the architecture without new device evidence.
 
 ## Conversation blank with Headers on (post-#75) — 2026-10-08
 
@@ -1546,7 +1546,7 @@ Publication status: the user explicitly authorized publication as ready for revi
 
 ## Upstream source audit and post-#106 review — 2026-10-31
 
-Working branch `fix/upstream-audit-glass-20261031`, based on merged `master@380b475e77bee727b0715bc5a9eca683f0bdaae4` (PR #106). The previous Oct-30 local checkout contained uncommitted changes on a stale ancestor; this task uses a separate clean worktree to preserve them. No open related review PR was found when the audit started. Full report and 74-entry original upstream non-merge ledger: [docs/UPSTREAM_AUDIT_AND_GLASS_REVIEW_2026-10-31.md](docs/UPSTREAM_AUDIT_AND_GLASS_REVIEW_2026-10-31.md).
+Working branch `fix/upstream-audit-glass-20261031`, based on merged `master@380b475e77bee727b0715bc5a9eca683f0bdaae4` (PR #106). The previous Oct-30 local checkout contained uncommitted changes on a stale ancestor; this task uses a separate clean worktree to preserve them. No open related review PR was found when the audit started. Full report and 74-entry original upstream non-merge ledger: [docs/UPSTREAM_AUDIT_AND_GLASS_REVIEW_2026-10-31.md](../UPSTREAM_AUDIT_AND_GLASS_REVIEW_2026-10-31.md).
 
 Audited immutable sources: original `Dev4Mod/WaEnhancer@36c22aeda030327704b5ee0b099f060fd42c1120` (**77 commits** after previous `749c3cae` audit endpoint); maintained X `WaEnhancerX/WaEnhancerX@8062ecda7c821bcfd6c794e6d55a25c6e5156be7` (v2.0.5, updated 2026-10-23); unrelated single-commit standalone `mubashardev/WaEnhancer@e3614d70e609b65eb77592fab21f040403d15ab5`. X's new accessible org replaces the previously inaccessible 451 reference; the one-commit standalone URL is **not** an X feature-update stream. X fork ancestry is not established, so no numeric "ahead" claim. Neither upstream provides in-chat voice-note Liquid Glass hooks or a GPU bubble compositor; upstream *call recording* is not a voice-note input implementation.
 
@@ -1650,7 +1650,7 @@ The next diagnostic-only branch `diag/glass-probe-signal-budget-20261031` is pub
 
 ## Functional composer reconciliation — 2026-10-31
 
-Branch `fix/composer-functional-reconciliation`, based on `master@c1c1b0a9` (PR #113). The user-authoritative baseline is **broken written reply**, delayed voice backing, residual-stub routing after native exit, and oversized input until navigation. Prior live-draw observations do not establish visual correctness. See [the diagnostic and implementation handoff](docs/HANDOFF_WAEX_REFACTOR_DIAGNOSTICO_2026-10-31.md).
+Branch `fix/composer-functional-reconciliation`, based on `master@c1c1b0a9` (PR #113). The user-authoritative baseline is **broken written reply**, delayed voice backing, residual-stub routing after native exit, and oversized input until navigation. Prior live-draw observations do not establish visual correctness. See [the diagnostic and implementation handoff](../HANDOFF_WAEX_REFACTOR_DIAGNOSTICO_2026-10-31.md).
 
 The composer pane no longer participates in native footer measurement; it retains zero measurement/layout dimensions and follows native draw bounds. Layout-derived routing prefers measured draft, usable editor, then stub; same-epoch native events coalesce a reconciliation wake. Quote ownership follows the draft tree rather than vertical sort, restored input includes the quote envelope, structural backing removal preserves padding, and mic placement is scoped to the active recorder and constrained against controls. Only the list host extends into the known top safe strip; header controls remain below the camera and move upward by 2 dp of spacing. Original host identity owns restoration.
 
