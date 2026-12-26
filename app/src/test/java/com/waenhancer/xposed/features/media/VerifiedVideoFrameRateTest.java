@@ -28,4 +28,13 @@ public class VerifiedVideoFrameRateTest {
         assertEquals(0, VerifiedVideoFrameRate.selectSupportedRate(60, fps -> false));
         assertEquals(24, VerifiedVideoFrameRate.selectSupportedRate(24, fps -> fps <= 60));
     }
+
+    @Test public void onlyTheAuditedDexPairIsVerified() {
+        String dex6 = "7e14bd116ffff9c8bf10f5fecebac75dd98f4cf0feec85ab95557b5df39c8d9a";
+        String dex13 = "edf3be561fb358ba077817f99dbf375ab312db8a74e46c76b4842a07ee352bab";
+        org.junit.Assert.assertTrue(VerifiedVideoFrameRate.isVerifiedProfile(dex6, dex13));
+        org.junit.Assert.assertFalse(VerifiedVideoFrameRate.isVerifiedProfile(dex6, ""));
+        org.junit.Assert.assertFalse(VerifiedVideoFrameRate.isVerifiedProfile("", dex13));
+        org.junit.Assert.assertFalse(VerifiedVideoFrameRate.isVerifiedProfile(dex13, dex6));
+    }
 }

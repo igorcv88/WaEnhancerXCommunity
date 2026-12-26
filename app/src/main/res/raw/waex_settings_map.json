@@ -1246,12 +1246,12 @@
               "key": "video_limit_size",
               "type": "slider",
               "value_type": "float",
-              "default": 60.0,
-              "title": "Increase Video Size Limit (MB)",
-              "summary": "",
-              "min": 30,
-              "max": 90,
-              "step": 10
+              "default": 160.0,
+              "title": "Estimated HD video size budget (MiB)",
+              "summary": "Estimated size budget for HD video, in MiB (1 MiB = 1,048,576 bytes). Actual output can differ. Long clips may use a lower bitrate; the server can reject an upload.",
+              "min": 100,
+              "max": 1800,
+              "step": 20
             },
             {
               "key": "videoquality",
@@ -1269,6 +1269,15 @@
               "title": "Send Video in Real Resolution",
               "summary": "Send Video in Real Resolution for status, group and chats",
               "dep": "videoquality"
+            },
+            {
+              "key": "video_uhd_trial",
+              "type": "switch",
+              "value_type": "boolean",
+              "default": false,
+              "title": "Try UHD near the bitrate threshold",
+              "summary": "Experimental. Compare UHD and Full HD at the same estimated size on supported encoders.",
+              "dep": "video_real_resolution"
             },
             {
               "key": "video_maxfps",

@@ -142,8 +142,8 @@
     <string name="default_color">Varsayılan renk için #00000000 rengini ayarlayın</string>
     <string name="enable_confirmation_to_send_sticker">Çıkartma göndermeden önce onay</string>
     <string name="enable_confirmation_to_send_sticker_sum">Çıkartma göndermeden önce onay penceresi göster</string>
-    <string name="increase_video_size_limit">Video boyut sınırını artır (MB)</string>
-    <string name="increase_video_size_limit_sum">Video boyut sınırını 200 MB\'a yükselt</string>
+    <string name="increase_video_size_limit">Tahmini HD video boyutu (MiB)</string>
+    <string name="increase_video_size_limit_sum">MiB cinsinden tahmini bütçe (1 MiB = 1.048.576 bayt). Son boyut değişebilir ve sunucu yüklemeyi reddedebilir.</string>
     <string name="send_video_in_real_resolution">Videoyu gerçek çözünürlükte gönder</string>
     <string name="send_video_in_real_resolution_sum">Durum, grup ve sohbetler için videoyu gerçek çözünürlükte gönder</string>
     <string name="send_video_in_60fps">Videoyu 60 FPS kalitesinde gönder</string>

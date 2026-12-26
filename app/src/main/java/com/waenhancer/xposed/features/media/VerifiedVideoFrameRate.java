@@ -53,7 +53,7 @@ final class VerifiedVideoFrameRate {
         return hex.toString();
     }
 
-    private static Field field(Class<?> owner, String name, Class<?> type) throws Exception {
+    static Field field(Class<?> owner, String name, Class<?> type) throws Exception {
         Field field = owner.getDeclaredField(name);
         if (field.getType() != type || java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
             throw new NoSuchFieldException(owner.getName() + "." + name);
@@ -62,14 +62,34 @@ final class VerifiedVideoFrameRate {
         return field;
     }
 
-    static void install(HookTransaction tx, ClassLoader loader, String apkPath,
-                        Class<?> processSpec, Method correctedResolution) throws Exception {
+    /** True only for the exact host DEX pair audited for this profile. */
+    static boolean isVerifiedProfile(String dex6Sha, String dex13Sha) {
+        return DEX6_SHA.equals(dex6Sha) && DEX13_SHA.equals(dex13Sha);
+    }
+
+    /** Throws unless {@code apkPath} is the audited host (both DEX hashes match). */
+    static void verifyHost(String apkPath) throws Exception {
         try (ZipFile zip = new ZipFile(apkPath)) {
-            if (!DEX6_SHA.equals(sha256(zip, "classes6.dex"))
-                    || !DEX13_SHA.equals(sha256(zip, "classes13.dex"))) {
+            if (!isVerifiedProfile(sha256(zip, "classes6.dex"), sha256(zip, "classes13.dex"))) {
                 throw new IllegalStateException("unverified video DEX profile");
             }
         }
+    }
+
+    /** The four VideoLite encoder-preparation entry points that consume the transcode parameters. */
+    static final String[] PREPARE_CLASSES = {"X.SKU", "X.SKW", "X.SKq", "X.SKr"};
+
+    static Method prepareMethod(ClassLoader loader, String name) throws Exception {
+        Method prepare = Class.forName(name, false, loader).getDeclaredMethod("Cwu", Context.class,
+                Class.forName("X.RkB", false, loader), Class.forName("X.RlA", false, loader),
+                Class.forName("X.Qju", false, loader), Class.forName("X.RNO", false, loader));
+        if (prepare.getReturnType() != void.class) throw new NoSuchMethodException(name);
+        return prepare;
+    }
+
+    static void install(HookTransaction tx, ClassLoader loader, String apkPath,
+                        Class<?> processSpec, Method correctedResolution) throws Exception {
+        verifyHost(apkPath);
         Class<?> params = Class.forName("X.RlA", false, loader);
         Class<?> metadata = Class.forName("X.RkB", false, loader);
         if (!processSpec.getName().equals("X.8oA")
@@ -182,10 +202,8 @@ final class VerifiedVideoFrameRate {
                 }
             }
         });
-        for (String name : new String[]{"X.SKU", "X.SKW", "X.SKq", "X.SKr"}) {
-            Method prepare = Class.forName(name, false, loader).getDeclaredMethod(
-                    "Cwu", Context.class, metadata, params, qju, rno);
-            if (prepare.getReturnType() != void.class) throw new NoSuchMethodException(name);
+        for (String name : PREPARE_CLASSES) {
+            Method prepare = prepareMethod(loader, name);
             boolean hardware = name.equals("X.SKU") || name.equals("X.SKW");
             tx.hook(prepare, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
