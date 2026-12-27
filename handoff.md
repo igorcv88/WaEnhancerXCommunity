@@ -2,9 +2,22 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. See `AGENTS.md` for the rules. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Blurred view-once previews and full message footer (2026-12-27)
+
+Branch `ccr-2fb17ef8-d64p7s`, restarted from `master@3fcc8420` after #196 and #191 were merged on the owner's instruction. Their pending device checks below stay open; the owner approved #191 without a recorded device result.
+
+- New setting `media_library_view_once_blur` (Media, under the media library): off (default), per conversation, or all conversations. Read when WhatsApp starts, like the other settings. The two active modes add a "Blur/Show view-once photos" item to the conversation's ⋮ menu; it applies at once. In "all" mode the item exempts one conversation. Each mode stores its own choices in WhatsApp's private preferences (`ViewOnceBlur`), under both the LID and the phone JID.
+- Look (`PreviewVeil`): block averages of the photo itself, 10 blocks on the longer side, mixed with a smooth gradient. Chosen from renders of sample photos: at 14 blocks or more, faces and shapes became readable. The bubble receives only the small blurred bitmap. If blurring fails it receives a plain colour, never the photo.
+- Scope: the preview in the conversation. The contact's "View once" tab, the module gallery and the opened photo are not blurred. Tapping the preview opens the original, as before.
+- Footer (`ViewOnceMetaLine`): time, sending device, then own ticks or the receipt eye, matching text rows. It follows the switches of the device indicator and the receipt indicator, and the custom time format (`CustomTime.formatOrNull`).
+- Eye on view-once rows: `HideSeen`'s receipt gates use the `VIEW_ONCE_TYPE` record for view-once, but the footer eye only looked at `MESSAGE_TYPE`, so it could be missing. The view-once record now decides, in the native footer too, where every `date_wrapper` of the row is bound.
+- Found by reading, not changed: Send Blue Ticks upon Reply (`SeenTick.sendBlueTick`) releases only pending `MESSAGE_TYPE` records. A view-once message held as `VIEW_ONCE_TYPE` is therefore expected to stay held after a reply. Owner decision needed on whether a reply should release it.
+- Validation: see the PR for checks. `PreviewVeilTest` and `ViewOnceBlurTest` cover the mosaic and the policy. No device run.
+- Next, on a device: set each mode and restart WhatsApp; toggle from the menu in a direct chat and a group; check the first frame when opening the chat and fast scrolling; footer on photos and videos with and without a caption, received and own, light and dark; that the eye matches the text rows.
+
 ## Receipt indicator and device glyphs (2026-12-27)
 
-Branch `ccr-2fb17ef8-d64p7s`. Owner report: the receipt indicator (`hide_seen_view`) was greyed out, and its emoji dots and the phone/computer emoji looked bad.
+Merged as PR #196. Owner report: the receipt indicator (`hide_seen_view`) was greyed out, and its emoji dots and the phone/computer emoji looked bad.
 
 - Cause of the grey switch: `blueonreply` locks `hideread` with `setEnabled(false)`, and AndroidX disables every dependent of a disabled preference. The dependency is removed in both preference XMLs and in `waex_settings_map.json`; the indicator also covers groups, view-once and per-contact hiding. `PreferenceDependencyTest` guards it.
 - Receipt state is now `ReceiptGlyphView`: struck-through eye (held), open eye (sent), both in the timestamp colour, with a toast on tap. The view-once play button tint is blue/amber instead of pure green/red.

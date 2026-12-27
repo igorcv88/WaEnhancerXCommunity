@@ -48,6 +48,10 @@ import com.waenhancer.xposed.core.WppCore;
 import com.waenhancer.xposed.core.components.FMessageWpp;
 import com.waenhancer.xposed.core.devkit.Beta10Resolvers;
 import com.waenhancer.xposed.core.devkit.Unobfuscator;
+import com.waenhancer.xposed.features.customization.CustomTime;
+import com.waenhancer.xposed.features.customization.HideSeenView;
+import com.waenhancer.xposed.features.general.DeviceSourceText;
+import com.waenhancer.xposed.features.general.Others;
 import com.waenhancer.xposed.features.listeners.ConversationItemListener;
 import com.waenhancer.xposed.utils.ReflectionUtils;
 import com.waenhancer.xposed.utils.Utils;
@@ -82,6 +86,7 @@ import de.robv.android.xposed.XposedHelpers;
 public class MediaLibraryHook extends Feature {
     private static final int MENU_ID_KEEP = 0x7EAD0010;
     private static final int MENU_ID_GALLERY = 0x7EAD0011;
+    private static final int MENU_ID_BLUR = 0x7EAD0012;
     private static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".medialibrary";
     static final Uri PROVIDER = Uri.parse("content://" + AUTHORITY);
     private static final String GALLERY_ALIAS = "com.waenhancer.library.ui.ChatMediaGallery";
@@ -98,6 +103,9 @@ public class MediaLibraryHook extends Feature {
     private static volatile boolean keepViewOnce;
     /** Separate owner switch "Restore into WhatsApp" (on by default; owner decision 2026-11-26). */
     private static volatile boolean restoreToWhatsApp;
+    /** Owner setting for blurred view-once previews ({@link ViewOnceBlur}). */
+    private static volatile String blurMode = ViewOnceBlur.MODE_OFF;
+    private static volatile boolean showDeviceSource;
     /** Messages already sent for automatic keeping in this process. */
     private static final java.util.Set<String> AUTO_ATTEMPTED =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
@@ -135,6 +143,8 @@ public class MediaLibraryHook extends Feature {
         if (!prefs.getBoolean("media_library", false)) return;
         keepViewOnce = prefs.getBoolean("media_library_keep_view_once", true);
         restoreToWhatsApp = prefs.getBoolean("media_library_restore_to_whatsapp", true);
+        blurMode = ViewOnceBlur.mode(prefs.getString(ViewOnceBlur.PREFERENCE, ViewOnceBlur.MODE_OFF));
+        showDeviceSource = prefs.getBoolean("message_device_source", true);
         // Clean temporary/partial files of a restore interrupted by a killed process.
         WORKER.execute(() -> {
             try {
@@ -556,6 +566,7 @@ public class MediaLibraryHook extends Feature {
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Menu)) return;
                 Menu menu = (Menu) param.args[0];
+                addBlurItem(menu);
                 if (menu.findItem(MENU_ID_GALLERY) != null) return;
                 menu.add(0, MENU_ID_GALLERY, 0, text(R.string.media_library, "Media library"))
                         .setOnMenuItemClickListener(item -> {
@@ -568,6 +579,48 @@ public class MediaLibraryHook extends Feature {
                         });
             }
         });
+    }
+
+    /**
+     * The per-conversation blur choice. A tap does what the label says even if the menu outlived a
+     * switch to another conversation, because the menu may be built once and reused.
+     */
+    private static void addBlurItem(Menu menu) {
+        if (ViewOnceBlur.MODE_OFF.equals(blurMode) || menu.findItem(MENU_ID_BLUR) != null) return;
+        boolean[] offered = { !ViewOnceBlur.isBlurred(blurMode, jidsOf(WppCore.getCurrentUserJid()), ViewOnceBlur.STORE) };
+        menu.add(0, MENU_ID_BLUR, 0, blurLabel(offered[0])).setOnMenuItemClickListener(item -> {
+            boolean blur = offered[0];
+            if (!ViewOnceBlur.setBlurred(blurMode, jidsOf(WppCore.getCurrentUserJid()), blur, ViewOnceBlur.STORE)) {
+                toast(R.string.media_library_action_failed, "The action could not be completed");
+                return true;
+            }
+            offered[0] = !blur;
+            item.setTitle(blurLabel(!blur));
+            ConversationItemListener.notifyDataSetChanged();
+            return true;
+        });
+    }
+
+    private static String blurLabel(boolean blur) {
+        return blur ? text(R.string.view_once_blur_chat_on, "Blur view-once photos")
+                : text(R.string.view_once_blur_chat_off, "Show view-once photos");
+    }
+
+    /** Every known form of a chat's JID, so a choice survives a LID/phone mapping change. */
+    private static List<String> jidsOf(FMessageWpp.UserJid chat) {
+        List<String> result = new ArrayList<>(2);
+        if (chat == null || chat.isNull()) return result;
+        String user = chat.getUserRawString(), phone = chat.getPhoneRawString();
+        if (user != null) result.add(user);
+        if (phone != null && !phone.equals(user)) result.add(phone);
+        return result;
+    }
+
+    private static boolean isBlurred(InlineBinder.Ref ref) {
+        List<String> chat = new ArrayList<>(2);
+        chat.add(ref.chatJid);
+        if (ref.chatAltJid != null) chat.add(ref.chatAltJid);
+        return ViewOnceBlur.isBlurred(blurMode, chat, ViewOnceBlur.STORE);
     }
 
     private static void openGallery(Activity activity, FMessageWpp.UserJid chat, String openUuid) {
@@ -636,7 +689,7 @@ public class MediaLibraryHook extends Feature {
         // or withdraws it.
         Shown shown = SHOWN.get(task.ref.cacheKey());
         Bitmap cached = shown == null ? null : THUMBNAILS.get(shown.thumbnailKey);
-        if (cached != null) attachOverlay(row, cached, shown, fromMe, task.ref, false);
+        if (cached != null) attachOverlay(row, cached, shown, message, task.ref, false);
         boolean receivedViewOnce = isReceivedViewOnce(message, key);
         Context context = row.getContext();
         WORKER.execute(() -> {
@@ -686,17 +739,29 @@ public class MediaLibraryHook extends Feature {
             long timestamp = InlinePresentation.resolveMessageTimestamp(answer.messageTimestamp, rowTimestamp);
             boolean showBadge = InlinePresentation.showViewOnceBadge(rowViewOnce, answer.viewOnce, answer.viewOnceKnown);
             boolean isVideo = answer.isVideo() || message.getMediaType() == 43;
+            int deviceKind = rowViewOnce && showDeviceSource
+                    ? deviceKindOf(task.ref.messageKey, message) : DeviceSourceText.UNKNOWN;
             Shown next = new Shown(InlineBinder.thumbnailKey(task.ref, answer), answer.uuid,
-                    rowViewOnce, isVideo, caption, timestamp, showBadge);
+                    rowViewOnce, isVideo, caption, timestamp, showBadge, deviceKind);
             MAIN.post(() -> {
                 if (!BINDER.isCurrent(task)) return;
                 // Already presented synchronously with the exact same item & metadata: leave untouched.
                 if (next.signature().equals(XposedHelpers.getAdditionalInstanceField(row, TAG_SHOWN))) return;
                 clearOverlay(row);
-                attachOverlay(row, bitmap, next, fromMe, task.ref, true);
+                attachOverlay(row, bitmap, next, message, task.ref, true);
                 STAGES.hit(rowViewOnce ? "view_once_presented" : "media_presented");
             });
         });
+    }
+
+    /** A failed device lookup only costs the glyph, never the preview. */
+    private static int deviceKindOf(String messageKey, FMessageWpp message) {
+        try {
+            return DeviceSourceText.kindOf(Others.resolveMessageDeviceId(messageKey, message));
+        } catch (Throwable failure) {
+            STAGES.hit("device_lookup_failed_" + failure.getClass().getSimpleName());
+            return DeviceSourceText.UNKNOWN;
+        }
     }
 
     /** What a message last showed, to present it again synchronously on the next bind. */
@@ -709,9 +774,10 @@ public class MediaLibraryHook extends Feature {
         final String caption;
         final long messageTimestamp;
         final boolean viewOnceBadge;
+        final int deviceKind;
 
         Shown(String thumbnailKey, String uuid, boolean viewOnce, boolean isVideo,
-              String caption, long messageTimestamp, boolean viewOnceBadge) {
+              String caption, long messageTimestamp, boolean viewOnceBadge, int deviceKind) {
             this.thumbnailKey = thumbnailKey;
             this.uuid = uuid;
             this.viewOnce = viewOnce;
@@ -719,11 +785,12 @@ public class MediaLibraryHook extends Feature {
             this.caption = caption;
             this.messageTimestamp = messageTimestamp;
             this.viewOnceBadge = viewOnceBadge;
+            this.deviceKind = deviceKind;
         }
 
         String signature() {
             return uuid + '|' + thumbnailKey + '|' + (isVideo ? 'v' : 'i') + '|'
-                    + (viewOnceBadge ? '1' : '0') + '|' + messageTimestamp + '|'
+                    + (viewOnceBadge ? '1' : '0') + '|' + deviceKind + '|' + messageTimestamp + '|'
                     + (caption == null ? "" : caption.hashCode() + ":" + caption.length());
         }
     }
@@ -995,7 +1062,7 @@ public class MediaLibraryHook extends Feature {
      *                    (the asynchronous first presentation), so a size change must keep a list
      *                    that sat at its bottom at the bottom
      */
-    private static void attachOverlay(ViewGroup row, Bitmap bitmap, Shown shown, boolean fromMe,
+    private static void attachOverlay(ViewGroup row, Bitmap bitmap, Shown shown, FMessageWpp message,
                                       InlineBinder.Ref ref, boolean afterLayout) {
         InlinePresentation.Host host = InlinePresentation.selectHost(new ViewNode(row), Utils.dipToPixels(72), shown.viewOnce);
         View thumb = host == null ? null : ((ViewNode) host.node).view;
@@ -1004,7 +1071,7 @@ public class MediaLibraryHook extends Feature {
             // The view-once "1 Photo" pill becomes a media bubble showing the copy, its caption,
             // a discrete view-once indicator and the original message timestamp; a tap opens the
             // copy, never WhatsApp's view-once viewer (which would consume the message).
-            if (presentAsMediaBubble(row, thumb, bitmap, shown, fromMe, afterLayout)) {
+            if (presentAsMediaBubble(row, thumb, bitmap, shown, message, isBlurred(ref), afterLayout)) {
                 redirectClick(row, thumb, ref, shown.uuid);
                 shown(row, ref, shown);
             }
@@ -1051,7 +1118,7 @@ public class MediaLibraryHook extends Feature {
      * by {@link #clearOverlay} on the next bind.
      */
     private static boolean presentAsMediaBubble(ViewGroup row, View body, Bitmap bitmap, Shown shown,
-                                                boolean fromMe, boolean afterLayout) {
+                                                FMessageWpp message, boolean blurred, boolean afterLayout) {
         if (!(body instanceof ViewGroup)) return false;
         ViewGroup.LayoutParams params = body.getLayoutParams();
         if (params == null) return false;
@@ -1066,7 +1133,15 @@ public class MediaLibraryHook extends Feature {
         int primaryColor = readNativePrimaryTextColor(group, row);
         int secondaryColor = readNativeDateTextColor(group, row, primaryColor);
         String timeText = formatMessageTime(context, shown.messageTimestamp, group, row);
-        Drawable statusDrawable = fromMe ? copyNativeStatusDrawable(group, row) : null;
+        FMessageWpp.Key key = message.getKey();
+        Drawable statusDrawable = key != null && key.isFromMe ? copyNativeStatusDrawable(group, row) : null;
+        ViewOnceMetaLine meta = new ViewOnceMetaLine(context, timeText, shown.deviceKind,
+                HideSeenView.receiptSent(message), statusDrawable);
+        // The size above comes from the photo, so blurring never moves the list.
+        if (blurred) {
+            bitmap = ViewOnceBlur.blurred(shown.thumbnailKey, bitmap);
+            STAGES.hit("view_once_blurred");
+        }
         if (shown.viewOnceBadge) STAGES.hit("view_once_badge_shown");
         STAGES.hit(hasCaption ? "view_once_presented_with_caption" : "view_once_presented_no_caption");
         STAGES.hit(timeText.isEmpty() ? "view_once_timestamp_missing" : "view_once_timestamp_shown");
@@ -1081,8 +1156,9 @@ public class MediaLibraryHook extends Feature {
                 Utils.dipToPixels(8),
                 shown.viewOnceBadge,
                 shown.isVideo,
-                hasCaption ? "" : timeText,
-                hasCaption ? null : statusDrawable);
+                hasCaption || meta.isEmpty() ? null : meta);
+        // The hidden native footer no longer speaks for the message.
+        if (!meta.description.isEmpty()) mediaView.setContentDescription(meta.description);
         bubbleRoot.addView(mediaView, new android.widget.LinearLayout.LayoutParams(size[0], size[1]));
 
         if (hasCaption) {
@@ -1096,8 +1172,8 @@ public class MediaLibraryHook extends Feature {
             bubbleRoot.addView(captionView, new android.widget.LinearLayout.LayoutParams(
                     size[0], ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            if (!timeText.isEmpty() || statusDrawable != null) {
-                MetaStripView metaStrip = new MetaStripView(context, timeText, statusDrawable, secondaryColor, captionView);
+            if (!meta.isEmpty()) {
+                MetaStripView metaStrip = new MetaStripView(context, meta, secondaryColor, captionView);
                 bubbleRoot.addView(metaStrip, new android.widget.LinearLayout.LayoutParams(
                         size[0], ViewGroup.LayoutParams.WRAP_CONTENT));
             }
@@ -1373,8 +1449,7 @@ public class MediaLibraryHook extends Feature {
         private final float radius;
         private final boolean showViewOnceBadge;
         private final boolean isVideo;
-        private final String overlayTimeText;
-        private final Drawable overlayStatus;
+        private final ViewOnceMetaLine meta;
         private final Drawable viewOnceIcon;
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1382,21 +1457,19 @@ public class MediaLibraryHook extends Feature {
         private final Paint badgeStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glyphStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint timePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Matrix matrix = new android.graphics.Matrix();
         private final RectF rect = new RectF();
         private final android.graphics.Path clipPath = new android.graphics.Path();
         private final android.graphics.Path playTriangle = new android.graphics.Path();
 
         ViewOnceMediaView(Context context, Bitmap bitmap, float radius, boolean showViewOnceBadge,
-                          boolean isVideo, String overlayTimeText, Drawable overlayStatus) {
+                          boolean isVideo, ViewOnceMetaLine meta) {
             super(context);
             this.bitmap = bitmap;
             this.radius = radius;
             this.showViewOnceBadge = showViewOnceBadge;
             this.isVideo = isVideo;
-            this.overlayTimeText = overlayTimeText != null ? overlayTimeText : "";
-            this.overlayStatus = overlayStatus;
+            this.meta = meta;
             this.viewOnceIcon = showViewOnceBadge ? loadViewOnceIcon(context) : null;
             bitmapPaint.setShader(new android.graphics.BitmapShader(bitmap, android.graphics.Shader.TileMode.CLAMP,
                     android.graphics.Shader.TileMode.CLAMP));
@@ -1412,10 +1485,10 @@ public class MediaLibraryHook extends Feature {
             glyphStrokePaint.setColor(Color.WHITE);
             glyphStrokePaint.setStrokeWidth(Math.max(1.5f, Utils.dipToPixels(1) * 1.35f));
             glyphStrokePaint.setStrokeCap(Paint.Cap.ROUND);
-            timePaint.setColor(Color.WHITE);
-            timePaint.setTextSize(android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.getResources().getDisplayMetrics()));
-            timePaint.setShadowLayer(Utils.dipToPixels(2), 0f, Utils.dipToPixels(1) * 0.5f, 0x99000000);
+            if (meta != null) {
+                meta.paint.setColor(Color.WHITE);
+                meta.paint.setShadowLayer(Utils.dipToPixels(2), 0f, Utils.dipToPixels(1) * 0.5f, 0x99000000);
+            }
         }
 
         @Override
@@ -1443,15 +1516,17 @@ public class MediaLibraryHook extends Feature {
             canvas.clipPath(clipPath);
             canvas.drawRoundRect(rect, radius, radius, bitmapPaint);
 
-            boolean hasOverlayMeta = !overlayTimeText.isEmpty() || overlayStatus != null;
-            if (hasOverlayMeta) {
+            if (meta != null) {
                 float scrimTop = Math.max(0f, h - Utils.dipToPixels(40));
                 canvas.drawRect(0f, scrimTop, w, h, scrimPaint);
             }
 
             if (isVideo) drawPlayButton(canvas, w / 2f, h / 2f);
             if (showViewOnceBadge) drawViewOnceBadge(canvas, w);
-            if (hasOverlayMeta) drawOverlayMeta(canvas, w, h);
+            if (meta != null) {
+                meta.draw(canvas, w, h - Utils.dipToPixels(6), Utils.dipToPixels(8),
+                        getLayoutDirection() == LAYOUT_DIRECTION_RTL);
+            }
             canvas.restore();
         }
 
@@ -1496,38 +1571,6 @@ public class MediaLibraryHook extends Feature {
             float baseline = cy - (fm.ascent + fm.descent) / 2f;
             canvas.drawText("1", cx, baseline, glyphPaint);
         }
-
-        private void drawOverlayMeta(Canvas canvas, int w, int h) {
-            float padEnd = Utils.dipToPixels(8);
-            float padBottom = Utils.dipToPixels(6);
-            int statusSize = overlayStatus != null ? Utils.dipToPixels(15) : 0;
-            float gap = (overlayStatus != null && !overlayTimeText.isEmpty()) ? Utils.dipToPixels(3) : 0f;
-            float textWidth = overlayTimeText.isEmpty() ? 0f : timePaint.measureText(overlayTimeText);
-            Paint.FontMetrics fm = timePaint.getFontMetrics();
-            float textHeight = fm.descent - fm.ascent;
-            float baseline = h - padBottom - fm.descent;
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            if (rtl) {
-                float x = padEnd;
-                if (overlayStatus != null) {
-                    int top = Math.round(h - padBottom - (textHeight + statusSize) / 2f);
-                    overlayStatus.setBounds(Math.round(x), top, Math.round(x) + statusSize, top + statusSize);
-                    overlayStatus.draw(canvas);
-                    x += statusSize + gap;
-                }
-                if (!overlayTimeText.isEmpty()) canvas.drawText(overlayTimeText, x, baseline, timePaint);
-            } else {
-                float right = w - padEnd;
-                if (overlayStatus != null) {
-                    int left = Math.round(right - statusSize);
-                    int top = Math.round(h - padBottom - (textHeight + statusSize) / 2f);
-                    overlayStatus.setBounds(left, top, left + statusSize, top + statusSize);
-                    overlayStatus.draw(canvas);
-                    right -= statusSize + gap;
-                }
-                if (!overlayTimeText.isEmpty()) canvas.drawText(overlayTimeText, right - textWidth, baseline, timePaint);
-            }
-        }
     }
 
     /**
@@ -1536,69 +1579,31 @@ public class MediaLibraryHook extends Feature {
      * including under Liquid Glass).
      */
     private static final class MetaStripView extends View {
-        private final String timeText;
-        private final Drawable statusDrawable;
+        private final ViewOnceMetaLine meta;
         private final int fallbackColor;
         private final TextView colorSource;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        MetaStripView(Context context, String timeText, Drawable statusDrawable, int fallbackColor, TextView colorSource) {
+        MetaStripView(Context context, ViewOnceMetaLine meta, int fallbackColor, TextView colorSource) {
             super(context);
-            this.timeText = timeText != null ? timeText : "";
-            this.statusDrawable = statusDrawable;
+            this.meta = meta;
             this.fallbackColor = fallbackColor;
             this.colorSource = colorSource;
-            paint.setTextSize(android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.getResources().getDisplayMetrics()));
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            int textH = Math.round(fm.descent - fm.ascent);
-            int iconH = statusDrawable != null ? Utils.dipToPixels(15) : 0;
-            int desiredH = Math.max(textH, iconH) + Utils.dipToPixels(6);
-            setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), resolveSize(desiredH, heightMeasureSpec));
+            setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec),
+                    resolveSize(meta.height() + Utils.dipToPixels(6), heightMeasureSpec));
         }
 
         @Override
         protected void onDraw(@NonNull Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            int color = colorSource != null
+            if (getWidth() <= 0 || getHeight() <= 0) return;
+            meta.paint.setColor(colorSource != null
                     ? ((colorSource.getCurrentTextColor() & 0x00FFFFFF) | 0xB8000000)
-                    : fallbackColor;
-            paint.setColor(color);
-            float padEnd = Utils.dipToPixels(8);
-            float padBottom = Utils.dipToPixels(4);
-            int statusSize = statusDrawable != null ? Utils.dipToPixels(15) : 0;
-            float gap = (statusDrawable != null && !timeText.isEmpty()) ? Utils.dipToPixels(3) : 0f;
-            float textWidth = timeText.isEmpty() ? 0f : paint.measureText(timeText);
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            float textHeight = fm.descent - fm.ascent;
-            float baseline = h - padBottom - fm.descent;
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            if (rtl) {
-                float x = padEnd;
-                if (statusDrawable != null) {
-                    int top = Math.round(h - padBottom - (textHeight + statusSize) / 2f);
-                    statusDrawable.setBounds(Math.round(x), top, Math.round(x) + statusSize, top + statusSize);
-                    statusDrawable.draw(canvas);
-                    x += statusSize + gap;
-                }
-                if (!timeText.isEmpty()) canvas.drawText(timeText, x, baseline, paint);
-            } else {
-                float right = w - padEnd;
-                if (statusDrawable != null) {
-                    int left = Math.round(right - statusSize);
-                    int top = Math.round(h - padBottom - (textHeight + statusSize) / 2f);
-                    statusDrawable.setBounds(left, top, left + statusSize, top + statusSize);
-                    statusDrawable.draw(canvas);
-                    right -= statusSize + gap;
-                }
-                if (!timeText.isEmpty()) canvas.drawText(timeText, right - textWidth, baseline, paint);
-            }
+                    : fallbackColor);
+            meta.draw(canvas, getWidth(), getHeight() - Utils.dipToPixels(4), Utils.dipToPixels(8),
+                    getLayoutDirection() == LAYOUT_DIRECTION_RTL);
         }
     }
 
@@ -1651,6 +1656,8 @@ public class MediaLibraryHook extends Feature {
     private static String formatMessageTime(Context context, long timestampMs, ViewGroup body, ViewGroup row) {
         if (timestampMs > 0L) {
             try {
+                String custom = CustomTime.formatOrNull(Utils.xprefs, timestampMs);
+                if (custom != null) return custom;
                 return android.text.format.DateFormat.getTimeFormat(context).format(new java.util.Date(timestampMs));
             } catch (Throwable ignored) {
             }

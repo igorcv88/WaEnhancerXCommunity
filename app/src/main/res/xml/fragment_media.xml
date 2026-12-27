@@ -45,6 +45,15 @@
             app:summary="@string/media_library_keep_view_once_sum"
             app:title="@string/media_library_keep_view_once" />
 
+        <ListPreference
+            android:defaultValue="off"
+            android:entries="@array/view_once_blur_entries"
+            android:entryValues="@array/view_once_blur_values"
+            app:dependency="media_library"
+            app:key="media_library_view_once_blur"
+            app:summary="@string/view_once_blur_sum"
+            app:title="@string/view_once_blur" />
+
         <rikka.material.preference.MaterialSwitchPreference
             android:defaultValue="true"
             app:dependency="media_library"

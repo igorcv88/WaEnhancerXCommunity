@@ -1173,7 +1173,8 @@ public class Others extends Feature {
         handler.post(action);
     };
 
-    private int resolveMessageDeviceId(String messageId, FMessageWpp fMessage) {
+    /** Reads databases; not for the main thread. */
+    public static int resolveMessageDeviceId(String messageId, FMessageWpp fMessage) {
         int liveDeviceId = fMessage.getDeviceId();
         if (liveDeviceId >= 0) {
             MessageDeviceSourceStore.getInstance().upsertDeviceId(messageId, liveDeviceId);

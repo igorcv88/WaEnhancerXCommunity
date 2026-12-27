@@ -110,6 +110,7 @@ final class ValidationIdentity {
     static final Set<String> LIST_SETTINGS = Set.of(
             "animation_list", "antirevoke", "antirevokestatus", "audio_type", "call_privacy",
             "call_recording_mode", "call_type", "changecolor_mode", "chatfilter", "custom_privacy_type",
+            "media_library_view_once_blur",
             "open_settings_mode", "open_waex", "seentick", "separategroups_counter_type",
             "show_home_menu", "status_style", "thememode", "transcription_provider", "typearchive",
             "wae_color_mode", "wae_color_preset");
