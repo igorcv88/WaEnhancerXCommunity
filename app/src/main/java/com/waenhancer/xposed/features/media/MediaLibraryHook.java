@@ -171,6 +171,11 @@ public class MediaLibraryHook extends Feature {
         } catch (Throwable failure) {
             XposedBridge.log("[WAEX] MediaLibrary conversation menu unavailable: " + failure);
         }
+        try {
+            BubbleTaps.install();
+        } catch (Throwable failure) {
+            XposedBridge.log("[WAEX] MediaLibrary tap fallback unavailable: " + failure);
+        }
         ConversationItemListener.conversationListeners.add(new ConversationItemListener.OnConversationItemListener() {
             @Override
             public void onItemBind(FMessageWpp fMessage, ViewGroup row) {
@@ -1207,7 +1212,7 @@ public class MediaLibraryHook extends Feature {
 
         // The row grows after WhatsApp already laid out (and possibly scrolled to the bottom of)
         // the list with the pill's height; a list that sat at its bottom stays there.
-        AbsListView list = afterLayout ? listOf(row) : null;
+        AbsListView list = afterLayout ? BubbleTaps.listOf(row) : null;
         int oldHeight = body.getHeight();
         int newHeight = size[1];
         if (hasCaption && list != null && oldHeight > 0) {
@@ -1234,13 +1239,6 @@ public class MediaLibraryHook extends Feature {
         group.addView(bubbleRoot, new ViewGroup.LayoutParams(size[0], appliedHeight));
         XposedHelpers.setAdditionalInstanceField(row, TAG_BUBBLE, state);
         return true;
-    }
-
-    private static AbsListView listOf(View row) {
-        for (android.view.ViewParent parent = row.getParent(); parent instanceof View; parent = parent.getParent()) {
-            if (parent instanceof AbsListView) return (AbsListView) parent;
-        }
-        return null;
     }
 
     /** What {@link #presentAsMediaBubble} changed on a view-once body. */
@@ -1271,6 +1269,7 @@ public class MediaLibraryHook extends Feature {
          * already set a child's visibility or the body's size, its value wins.
          */
         void restore() {
+            BubbleTaps.unregister(bubbleRoot);
             body.removeView(bubbleRoot);
             for (int i = 0; i < hidden.size(); i++) {
                 View child = hidden.get(i);
@@ -1302,17 +1301,21 @@ public class MediaLibraryHook extends Feature {
             clickable = clickable.getParent() instanceof View ? (View) clickable.getParent() : null;
         }
         if (clickable == null || clickable == row) return;
-        Object original;
+        View.OnClickListener original = clickListener(clickable);
+        if (original == null) return;
+        View.OnClickListener redirect = v -> openGalleryForRow(row, ref, uuid, viewOnce);
+        clickable.setOnClickListener(redirect);
+        XposedHelpers.setAdditionalInstanceField(row, TAG_CLICK, new Object[] { clickable, original, redirect });
+    }
+
+    private static View.OnClickListener clickListener(View view) {
         try {
-            Object info = XposedHelpers.callMethod(clickable, "getListenerInfo");
-            original = XposedHelpers.getObjectField(info, "mOnClickListener");
+            Object info = XposedHelpers.callMethod(view, "getListenerInfo");
+            Object listener = XposedHelpers.getObjectField(info, "mOnClickListener");
+            return listener instanceof View.OnClickListener ? (View.OnClickListener) listener : null;
         } catch (Throwable unreadable) {
-            return;
+            return null;
         }
-        if (!(original instanceof View.OnClickListener)) return;
-        View target = clickable;
-        target.setOnClickListener(v -> openGalleryForRow(row, ref, uuid, viewOnce));
-        XposedHelpers.setAdditionalInstanceField(row, TAG_CLICK, new Object[] { target, original });
     }
 
     /**
@@ -1336,32 +1339,8 @@ public class MediaLibraryHook extends Feature {
             }
             return row.performLongClick();
         });
-        bubble.post(() -> {
-            View cover = coveringView(bubble, row);
-            if (cover == null) return;
-            String id = new ViewNode(cover).idName();
-            STAGES.hit("view_once_bubble_covered_by_" + (id == null ? cover.getClass().getSimpleName() : id));
-        });
-    }
-
-    /** A clickable view drawn over the middle of the bubble, which would take its taps. */
-    private static View coveringView(View bubble, View row) {
-        if (!bubble.isAttachedToWindow() || bubble.getWidth() == 0) return null;
-        int[] at = new int[2];
-        bubble.getLocationInWindow(at);
-        int x = at[0] + bubble.getWidth() / 2, y = at[1] + bubble.getHeight() / 2;
-        View inner = bubble;
-        while (inner != row && inner.getParent() instanceof ViewGroup) {
-            ViewGroup parent = (ViewGroup) inner.getParent();
-            for (int i = parent.indexOfChild(inner) + 1; i < parent.getChildCount(); i++) {
-                View other = parent.getChildAt(i);
-                if (other.getVisibility() != View.VISIBLE || !other.isClickable() && !other.isLongClickable()) continue;
-                other.getLocationInWindow(at);
-                if (x >= at[0] && x < at[0] + other.getWidth() && y >= at[1] && y < at[1] + other.getHeight()) return other;
-            }
-            inner = parent;
-        }
-        return null;
+        // A tap that never reaches the listener above is caught at the window.
+        BubbleTaps.register(bubble, row, ref.cacheKey(), () -> openGalleryForRow(row, ref, uuid, viewOnce));
     }
 
     /**
@@ -1372,7 +1351,7 @@ public class MediaLibraryHook extends Feature {
      * @param viewOnce the row's message when it is view-once, so that opening it can be reported
      */
     private static void openGalleryForRow(View row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce) {
-        if (ref == null || ref.chatJid == null || ref.chatJid.isEmpty()) return;
+        if (ref == null || ref.chatJid == null || ref.chatJid.isEmpty() || !BubbleTaps.claimOpen()) return;
         Context context = row.getContext();
         while (!(context instanceof Activity) && context instanceof android.content.ContextWrapper) {
             Context base = ((android.content.ContextWrapper) context).getBaseContext();
@@ -1384,7 +1363,11 @@ public class MediaLibraryHook extends Feature {
             STAGES.hit("gallery_no_activity");
             return;
         }
+        long asked = android.os.SystemClock.uptimeMillis();
         WORKER.execute(() -> {
+            // The worker also decodes thumbnails; a long wait here looks like a dead tap.
+            long waited = android.os.SystemClock.uptimeMillis() - asked;
+            if (waited > 500L) XposedBridge.log("[WAEX] MediaLibraryTap open waited ms=" + waited);
             String title = null;
             try {
                 title = WppCore.getContactName(new FMessageWpp.UserJid(ref.chatJid));
@@ -1404,7 +1387,10 @@ public class MediaLibraryHook extends Feature {
         Object click = XposedHelpers.removeAdditionalInstanceField(row, TAG_CLICK);
         if (click instanceof Object[]) {
             Object[] pair = (Object[]) click;
-            ((View) pair[0]).setOnClickListener((View.OnClickListener) pair[1]);
+            // This runs after WhatsApp bound the row's next message: a listener it has set by then
+            // belongs to that message, and the saved one to the previous message.
+            View target = (View) pair[0];
+            if (clickListener(target) == pair[2]) target.setOnClickListener((View.OnClickListener) pair[1]);
         }
         Object state = XposedHelpers.removeAdditionalInstanceField(row, TAG_OVERLAY);
         if (state instanceof Object[]) {
