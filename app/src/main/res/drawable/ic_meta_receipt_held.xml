@@ -1,0 +1,26 @@
+<!-- Inflated in the WhatsApp process with a null theme: literal colours only, tinted by the caller. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp"
+    android:height="24dp"
+    android:viewportWidth="26"
+    android:viewportHeight="24">
+    <!-- The clip leaves a gap beside the slash so it stays legible at about 11dp. -->
+    <group>
+    <clip-path android:pathData="M0,-4.4L30,25.6L30,-4.4ZM0,-1L26,25L0,25Z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M2,12C4.8,7.2 8.6,5 13,5C17.4,5 21.2,7.2 24,12C21.2,16.8 17.4,19 13,19C8.6,19 4.8,16.8 2,12Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13,8.7a3.3,3.3 0,1 1,0 6.6a3.3,3.3 0,1 1,0 -6.6Z" />
+    </group>
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4.5,3.5L21.5,20.5" />
+</vector>
