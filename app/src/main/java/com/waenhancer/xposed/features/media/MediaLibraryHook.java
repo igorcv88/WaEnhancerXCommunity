@@ -171,11 +171,6 @@ public class MediaLibraryHook extends Feature {
         } catch (Throwable failure) {
             XposedBridge.log("[WAEX] MediaLibrary conversation menu unavailable: " + failure);
         }
-        try {
-            BubbleTapTrace.install();
-        } catch (Throwable failure) {
-            XposedBridge.log("[WAEX] MediaLibrary tap trace unavailable: " + failure);
-        }
         ConversationItemListener.conversationListeners.add(new ConversationItemListener.OnConversationItemListener() {
             @Override
             public void onItemBind(FMessageWpp fMessage, ViewGroup row) {
@@ -675,7 +670,6 @@ public class MediaLibraryHook extends Feature {
                         .putExtra("token", token);
                 activity.startActivity(intent);
                 STAGES.hit("gallery_started");
-                BubbleTapTrace.opened();
             } catch (Throwable failure) {
                 STAGES.hit("gallery_start_failed_" + failure.getClass().getSimpleName());
                 toast(R.string.media_library_unavailable, "The media library could not be opened");
@@ -1088,7 +1082,7 @@ public class MediaLibraryHook extends Feature {
             // copy, never WhatsApp's view-once viewer (which would consume the message).
             if (presentAsMediaBubble(row, thumb, bitmap, shown, message, isBlurred(ref), afterLayout)) {
                 redirectClick(row, thumb, ref, shown.uuid, message);
-                makeBubbleOpen(row, ref, shown.uuid, message, afterLayout);
+                makeBubbleOpen(row, ref, shown.uuid, message);
                 shown(row, ref, shown);
             }
             return;
@@ -1213,7 +1207,7 @@ public class MediaLibraryHook extends Feature {
 
         // The row grows after WhatsApp already laid out (and possibly scrolled to the bottom of)
         // the list with the pill's height; a list that sat at its bottom stays there.
-        AbsListView list = afterLayout ? BubbleTapTrace.listOf(row) : null;
+        AbsListView list = afterLayout ? listOf(row) : null;
         int oldHeight = body.getHeight();
         int newHeight = size[1];
         if (hasCaption && list != null && oldHeight > 0) {
@@ -1240,6 +1234,13 @@ public class MediaLibraryHook extends Feature {
         group.addView(bubbleRoot, new ViewGroup.LayoutParams(size[0], appliedHeight));
         XposedHelpers.setAdditionalInstanceField(row, TAG_BUBBLE, state);
         return true;
+    }
+
+    private static AbsListView listOf(View row) {
+        for (android.view.ViewParent parent = row.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (parent instanceof AbsListView) return (AbsListView) parent;
+        }
+        return null;
     }
 
     /** What {@link #presentAsMediaBubble} changed on a view-once body. */
@@ -1270,7 +1271,6 @@ public class MediaLibraryHook extends Feature {
          * already set a child's visibility or the body's size, its value wins.
          */
         void restore() {
-            BubbleTapTrace.unregister(bubbleRoot);
             body.removeView(bubbleRoot);
             for (int i = 0; i < hidden.size(); i++) {
                 View child = hidden.get(i);
@@ -1324,14 +1324,12 @@ public class MediaLibraryHook extends Feature {
      * WhatsApp's view-once body does not always have a click listener to replace, and the bubble
      * was then dead to taps. The listener leaves with the bubble in {@link BubbleState#restore}.
      */
-    private static void makeBubbleOpen(ViewGroup row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce,
-                                       boolean afterLayout) {
+    private static void makeBubbleOpen(ViewGroup row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce) {
         Object state = XposedHelpers.getAdditionalInstanceField(row, TAG_BUBBLE);
         if (!(state instanceof BubbleState)) return;
         View bubble = ((BubbleState) state).bubbleRoot;
         bubble.setOnClickListener(v -> {
             STAGES.hit("view_once_bubble_tapped");
-            BubbleTapTrace.clicked();
             openGalleryForRow(row, ref, uuid, viewOnce);
         });
         // The bubble now receives the touch, so a long press is handed to WhatsApp's own selection.
@@ -1342,7 +1340,6 @@ public class MediaLibraryHook extends Feature {
             }
             return row.performLongClick();
         });
-        BubbleTapTrace.register(bubble, afterLayout);
     }
 
     /**

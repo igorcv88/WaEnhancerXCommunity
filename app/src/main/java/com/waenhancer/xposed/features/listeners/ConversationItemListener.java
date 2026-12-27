@@ -150,6 +150,7 @@ public class ConversationItemListener extends Feature {
                     return;
                 }
                 ViewGroup viewGroup = (ViewGroup) result;
+                if (param.args != null && param.args.length > 1 && param.args[1] == result) finishStaleDetach(viewGroup);
                 XposedHelpers.removeAdditionalInstanceField(viewGroup, "fMessage");
                 if (conversationListeners.isEmpty() || param.args == null || param.args.length == 0
                         || !(param.args[0] instanceof Number)) return;
@@ -173,6 +174,21 @@ public class ConversationItemListener extends Feature {
             }
         });
         STAGES.hit("getview_hooked");
+    }
+
+    /**
+     * Lets the list attach a recycled row that has no window.
+     *
+     * <p>AbsListView fully detaches its spare rows after a scroll. When the adapter then refuses
+     * one and returns another view, the list files the refused row again and marks it as only
+     * temporarily detached. On its next use it is put back without being attached to the window:
+     * it is drawn and receives touches, but {@code View.post} never runs, so every click in it is
+     * lost. Clearing the mark here, before the list reads it, makes the list attach the row.</p>
+     */
+    private static void finishStaleDetach(View row) {
+        if (row.getParent() != null || row.isAttachedToWindow() || !row.isTemporarilyDetached()) return;
+        row.dispatchFinishTemporaryDetach();
+        STAGES.hit("stale_row_reattached");
     }
 
     private static Method findGetView(Class<?> adapterClass) {

@@ -15,6 +15,10 @@ Causes and rejected approaches that are easy to reintroduce and are not obvious 
 - Do not restore the native fills or divider as soon as the lower block fails the expanded-geometry test: this shows as a dark strip at the compact/expanded switch. They stay suppressed for a capture gap of up to 160 ms (L145-147).
 - Size the avatar through WhatsApp's own `setProfilePhotoSize`, not layout params, or it stays clipped (L159).
 
+## Conversation rows
+
+- A row can be on screen without being attached to its window (`isAttachedToWindow()` false): it draws and gets touches, but posted work, including every click, never runs. AbsListView causes it when the adapter refuses a spare row that was already fully detached. `ConversationItemListener.finishStaleDetach` repairs it before the list places the row. Do not work around dead taps per view or at the activity: the fault is the row, not the listener.
+
 ## Glass capture and drawing
 
 - `RECORDED`, `PRESENTING_LIVE` or `PANE_DRAW` do not prove visible glass, because an opaque native layer can still cover it. Acceptance needs a screenshot or video.
