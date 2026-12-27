@@ -83,11 +83,13 @@ import java.util.HashSet;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import com.waenhancer.xposed.core.FeatureLoader;
+import com.waenhancer.xposed.utils.TextGlyphSpan;
+import com.waenhancer.xposed.utils.DesignUtils;
 import com.waenhancer.xposed.features.customization.SeparateGroup;
 
 public class Others extends Feature {
 
-    private static final String DEVICE_SOURCE_SUFFIX_FIELD = "wae_device_source_suffix";
+    private static final String DEVICE_SOURCE_KIND_FIELD = "wae_device_source_kind";
     private static final String DEVICE_SOURCE_GUARD_FIELD = "wae_device_source_guard";
 
 
@@ -95,8 +97,6 @@ public class Others extends Feature {
     private static Field cachedAbsViewField;
     private static final Set<String> dumpedMessageIds = ConcurrentHashMap.newKeySet();
     private static final Set<String> dumpedMessageRowViews = ConcurrentHashMap.newKeySet();
-    private static final String PRIMARY_DEVICE_EMOJI = " \uD83D\uDCF1";
-    private static final String LINKED_DEVICE_EMOJI = " \uD83D\uDDA5\uFE0F";
     private static volatile boolean messageDeviceSourceConversationActive = false;
     private static final java.util.concurrent.atomic.AtomicBoolean firstEmojiDrawLogged =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -1157,12 +1157,10 @@ public class Others extends Feature {
                         return;
                     }
 
-                    String suffix = getDeviceEmojiSuffix(resolvedDeviceId);
-                    XposedHelpers.setAdditionalInstanceField(dateTextView, DEVICE_SOURCE_SUFFIX_FIELD, suffix);
-
-                    bindMessageDeviceSource(dateTextView, resolvedDeviceId);
-                    if (!suffix.isEmpty()) {
-                        applyDeviceSourceToMatchingTextViews(viewGroup, dateTextView, suffix);
+                    int kind = DeviceSourceText.kindOf(resolvedDeviceId);
+                    bindMessageDeviceSource(dateTextView, kind);
+                    if (kind != DeviceSourceText.UNKNOWN) {
+                        applyDeviceSourceToMatchingTextViews(viewGroup, dateTextView, kind);
                     }
                 }, executor);
             }
@@ -1183,63 +1181,61 @@ public class Others extends Feature {
         return MessageDeviceSourceStore.getInstance().getDeviceId(messageId);
     }
 
-    private void bindMessageDeviceSource(TextView dateTextView, int deviceId) {
-        String baseText = String.valueOf(dateTextView.getText())
-                .replace(PRIMARY_DEVICE_EMOJI, "")
-                .replace(LINKED_DEVICE_EMOJI, "");
-
-        String suffix = getDeviceEmojiSuffix(deviceId);
-        XposedHelpers.setAdditionalInstanceField(dateTextView, DEVICE_SOURCE_SUFFIX_FIELD, suffix);
-        dateTextView.setTag(com.waenhancer.R.id.wae_device_source_tag, Boolean.TRUE);
-        bindMessageDeviceSourceClick(dateTextView, deviceId);
-
-        dateTextView.setText(baseText + suffix);
+    private void bindMessageDeviceSource(TextView textView, int kind) {
+        XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_KIND_FIELD, kind);
+        textView.setTag(com.waenhancer.R.id.wae_device_source_tag, Boolean.TRUE);
+        bindMessageDeviceSourceClick(textView, kind);
+        applyDeviceGlyph(textView, kind);
     }
 
-    private String getDeviceEmojiSuffix(int deviceId) {
-        if (deviceId == 0) {
-            return PRIMARY_DEVICE_EMOJI;
-        }
-        if (deviceId > 0) {
-            return LINKED_DEVICE_EMOJI;
-        }
-        return "";
-    }
-
-    private void applyDeviceSourceToMatchingTextViews(ViewGroup root, TextView anchor, String suffix) {
-        if (suffix.isEmpty()) {
+    /** Rewrites the text only when its marker or glyph span is missing, stale or misplaced. */
+    private static void applyDeviceGlyph(TextView textView, int kind) {
+        CharSequence current = textView.getText();
+        if (DeviceSourceText.isCurrent(current, kind) && hasDeviceGlyph(current, kind)) {
             return;
         }
-        String anchorBase = stripDeviceEmoji(String.valueOf(anchor.getText()));
+        String base = DeviceSourceText.strip(current);
+        var glyph = kind == DeviceSourceText.UNKNOWN ? null
+                : DesignUtils.getDrawable(kind == DeviceSourceText.PRIMARY
+                        ? R.drawable.ic_meta_phone : R.drawable.ic_meta_linked_device);
+        if (glyph == null) {
+            if (!base.contentEquals(current)) setDeviceSourceText(textView, base);
+            return;
+        }
+        var text = new android.text.SpannableString(base + DeviceSourceText.MARKER);
+        text.setSpan(new TextGlyphSpan(kind, glyph), base.length(), text.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        setDeviceSourceText(textView, text);
+    }
+
+    private static boolean hasDeviceGlyph(CharSequence text, int kind) {
+        if (kind == DeviceSourceText.UNKNOWN) return true;
+        if (!(text instanceof android.text.Spanned spanned)) return false;
+        var spans = spanned.getSpans(0, spanned.length(), TextGlyphSpan.class);
+        return spans.length == 1 && spans[0].kind == kind;
+    }
+
+    /** The guard keeps the setText hook from re-entering for the module's own write. */
+    private static void setDeviceSourceText(TextView textView, CharSequence text) {
+        XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_GUARD_FIELD, true);
+        try {
+            textView.setText(text);
+        } finally {
+            XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_GUARD_FIELD, false);
+        }
+    }
+
+    private void applyDeviceSourceToMatchingTextViews(ViewGroup root, TextView anchor, int kind) {
+        String anchorBase = DeviceSourceText.strip(anchor.getText());
         if (TextUtils.isEmpty(anchorBase)) {
             return;
         }
-        int deviceId = getDeviceIdFromSuffix(suffix);
 
         forEachTextView(root, textView -> {
-            String current = String.valueOf(textView.getText());
-            String base = stripDeviceEmoji(current);
-            if (!anchorBase.equals(base)) {
-                return;
-            }
-
-            XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_SUFFIX_FIELD, suffix);
-            textView.setTag(com.waenhancer.R.id.wae_device_source_tag, Boolean.TRUE);
-            bindMessageDeviceSourceClick(textView, deviceId);
-            if (!current.equals(base + suffix)) {
-                textView.setText(base + suffix);
+            if (textView != anchor && anchorBase.equals(DeviceSourceText.strip(textView.getText()))) {
+                bindMessageDeviceSource(textView, kind);
             }
         });
-    }
-
-    private int getDeviceIdFromSuffix(String suffix) {
-        if (PRIMARY_DEVICE_EMOJI.equals(suffix)) {
-            return 0;
-        }
-        if (LINKED_DEVICE_EMOJI.equals(suffix)) {
-            return 1;
-        }
-        return -1;
     }
 
     private void bindMessageDeviceSourceClick(TextView textView, int deviceId) {
@@ -1290,10 +1286,6 @@ public class Others extends Feature {
         }
     }
 
-    private String stripDeviceEmoji(String text) {
-        return text.replace(PRIMARY_DEVICE_EMOJI, "").replace(LINKED_DEVICE_EMOJI, "");
-    }
-
     private void hookMessageDeviceSourceTextView() {
         XC_MethodHook setTextHook = new XC_MethodHook() {
             @Override
@@ -1308,27 +1300,14 @@ public class Others extends Feature {
                 if (textView.getTag(com.waenhancer.R.id.wae_device_source_tag) == null) {
                     return;
                 }
-                Object suffixObj = XposedHelpers.getAdditionalInstanceField(textView, DEVICE_SOURCE_SUFFIX_FIELD);
-                if (!(suffixObj instanceof String suffix) || suffix.isEmpty()) {
-                    return;
-                }
                 if (Boolean.TRUE.equals(XposedHelpers.getAdditionalInstanceField(textView, DEVICE_SOURCE_GUARD_FIELD))) {
                     return;
                 }
-
-                String current = String.valueOf(textView.getText());
-                String base = current.replace(PRIMARY_DEVICE_EMOJI, "").replace(LINKED_DEVICE_EMOJI, "");
-                String desired = base + suffix;
-                if (desired.equals(current)) {
+                Object kind = XposedHelpers.getAdditionalInstanceField(textView, DEVICE_SOURCE_KIND_FIELD);
+                if (!(kind instanceof Integer value) || value == DeviceSourceText.UNKNOWN) {
                     return;
                 }
-
-                XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_GUARD_FIELD, true);
-                try {
-                    textView.setText(desired);
-                } finally {
-                    XposedHelpers.setAdditionalInstanceField(textView, DEVICE_SOURCE_GUARD_FIELD, false);
-                }
+                applyDeviceGlyph(textView, value);
             }
         };
 

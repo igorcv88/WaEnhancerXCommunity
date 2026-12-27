@@ -40,7 +40,11 @@ public class InjectedIconAssetTest {
             "eye_enabled",
             "eye_disabled",
             "refresh",
-            "ic_contacts");
+            "ic_contacts",
+            "ic_meta_phone",
+            "ic_meta_linked_device",
+            "ic_meta_receipt_sent",
+            "ic_meta_receipt_held");
 
     private static File drawable(String name) {
         return new File("src/main/res/drawable/" + name + ".xml");

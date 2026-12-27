@@ -60,7 +60,6 @@
             app:title="@string/hideread" />
 
         <rikka.material.preference.MaterialSwitchPreference
-            app:dependency="hideread"
             app:key="hide_seen_view"
             app:summary="@string/view_seen_tick_sum"
             app:title="@string/view_seen_tick" />

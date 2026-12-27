@@ -748,9 +748,8 @@
               "type": "switch",
               "value_type": "boolean",
               "default": false,
-              "title": "View Seen Tick",
-              "summary": "Show an icon if the message view was sent to the recipient or unique view was seen",
-              "dep": "hideread"
+              "title": "Read Receipt Indicator",
+              "summary": "Shows an eye next to each received message whose read receipt was withheld: struck through while it is held back, open and blue once it has been sent"
             },
             {
               "key": "blueonreply",
