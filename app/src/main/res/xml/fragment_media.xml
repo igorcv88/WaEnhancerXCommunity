@@ -46,7 +46,7 @@
             app:title="@string/media_library_keep_view_once" />
 
         <ListPreference
-            android:defaultValue="off"
+            android:defaultValue="chat"
             android:entries="@array/view_once_blur_entries"
             android:entryValues="@array/view_once_blur_values"
             app:dependency="media_library"

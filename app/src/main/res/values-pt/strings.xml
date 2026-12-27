@@ -541,7 +541,7 @@ You can still try it, but please wait for a stable version — it will be launch
     <string name="media_library_keep_view_once">Guardar visualização única recebida</string>
     <string name="media_library_keep_view_once_sum">Copia automaticamente para a biblioteca toda foto e vídeo de visualização única recebidos enquanto o WhatsApp ainda tem o arquivo, para que continuem abrindo como uma foto ou vídeo normal depois que o WhatsApp deixar de oferecê-los (por exemplo, “Foto expirada”). Mídias que o WhatsApp já descartou antes de ativar esta opção não podem ser recuperadas.</string>
     <string name="view_once_blur">Desfocar prévias de visualização única</string>
-    <string name="view_once_blur_sum">Mostra fotos e vídeos de visualização única na conversa como um mosaico suave feito com as cores da própria imagem. “Por conversa” adiciona “Desfocar fotos de visualização única” ao menu ⋮ de cada conversa. “Todas as conversas” desfoca em todo lugar, e o mesmo menu permite mostrar em uma conversa específica. Tocar na prévia abre o original.</string>
+    <string name="view_once_blur_sum">Mostra fotos e vídeos de visualização única na conversa fora de foco, como atrás de um vidro fosco, com as cores da própria imagem. “Por conversa” adiciona “Desfocar fotos de visualização única” ao menu ⋮ de cada conversa. “Todas as conversas” desfoca em todo lugar, e o mesmo menu permite mostrar em uma conversa específica. Tocar na prévia abre o original.</string>
     <string name="view_once_blur_off">Desativado</string>
     <string name="view_once_blur_chat">Por conversa</string>
     <string name="view_once_blur_all">Todas as conversas</string>

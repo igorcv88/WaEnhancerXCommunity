@@ -144,7 +144,7 @@ public class MediaLibraryHook extends Feature {
         if (!prefs.getBoolean("media_library", false)) return;
         keepViewOnce = prefs.getBoolean("media_library_keep_view_once", true);
         restoreToWhatsApp = prefs.getBoolean("media_library_restore_to_whatsapp", true);
-        blurMode = ViewOnceBlur.mode(prefs.getString(ViewOnceBlur.PREFERENCE, ViewOnceBlur.MODE_OFF));
+        blurMode = ViewOnceBlur.mode(prefs.getString(ViewOnceBlur.PREFERENCE, ViewOnceBlur.MODE_CHAT));
         showDeviceSource = prefs.getBoolean("message_device_source", true);
         // Clean temporary/partial files of a restore interrupted by a killed process.
         WORKER.execute(() -> {

@@ -1,17 +1,21 @@
 package com.waenhancer.xposed.features.media;
 
 /**
- * Turns a photo into a soft mosaic of its own colours: the composition stays recognisable as that
- * photo, its content does not. Every output pixel derives only from {@link #CELLS} averages along
- * the longer side, so no detail of the source survives in the result.
+ * Turns a photo into an out-of-focus version of itself, like frosted glass: its colours and
+ * composition stay recognisable, its content does not. The blur is one wide Gaussian relative to
+ * the photo's longer side, so what is hidden does not depend on the resolution.
  */
 final class PreviewVeil {
-    /** Blocks along the longer side. At 14 and above faces and bodies start to be readable. */
-    static final int CELLS = 10;
-    /** Output pixels per block; the view scales this up, which softens the block edges. */
-    static final int CELL_PX = 12;
-    /** Share of the hard mosaic; the rest is a smooth gradient between block centres. */
-    private static final float MOSAIC = 0.45f;
+    /** Blur radius (standard deviation) as a share of the longer side. */
+    static final float SIGMA = 0.075f;
+    /** Longer side of the result. The blur leaves nothing finer, so scaling it up stays smooth. */
+    static final int OUTPUT = 96;
+    /** Longer side of the averaged source, well below the blur radius. */
+    private static final int SAMPLE = 32;
+    /** Averaging greys the colours; this brings them back to what the photo looks like. */
+    private static final float SATURATION = 1.25f;
+    /** Slight darkening: reads as covered, and keeps the white footer legible. */
+    static final float SHADE = 0.8f;
 
     final int[] pixels;
     final int width;
@@ -26,34 +30,59 @@ final class PreviewVeil {
     /** @return the veiled image, or {@code null} for unusable input */
     static PreviewVeil render(int[] source, int width, int height) {
         if (source == null || width <= 0 || height <= 0 || source.length < (long) width * height) return null;
-        float cell = Math.max(width, height) / (float) CELLS;
-        int columns = Math.min(width, Math.max(1, Math.round(width / cell)));
-        int rows = Math.min(height, Math.max(1, Math.round(height / cell)));
+        float longer = Math.max(width, height);
+        int columns = scaled(width, longer, Math.min(SAMPLE, longer));
+        int rows = scaled(height, longer, Math.min(SAMPLE, longer));
+        int outWidth = scaled(width, longer, OUTPUT), outHeight = scaled(height, longer, OUTPUT);
         float[] grid = averages(source, width, height, columns, rows);
+        float[] across = weights(outWidth, columns, SIGMA * longer / width);
+        float[] down = weights(outHeight, rows, SIGMA * longer / height);
 
-        int outWidth = columns * CELL_PX, outHeight = rows * CELL_PX;
-        int[] out = new int[outWidth * outHeight];
-        for (int y = 0; y < outHeight; y++) {
-            float gy = clamp((y + 0.5f) / CELL_PX - 0.5f, rows - 1);
-            int y0 = (int) gy, y1 = Math.min(rows - 1, y0 + 1);
+        float[] lines = new float[rows * outWidth * 3];
+        for (int y = 0; y < rows; y++) {
             for (int x = 0; x < outWidth; x++) {
-                float gx = clamp((x + 0.5f) / CELL_PX - 0.5f, columns - 1);
-                int x0 = (int) gx, x1 = Math.min(columns - 1, x0 + 1);
-                float fx = gx - x0, fy = gy - y0;
-                int own = (y / CELL_PX * columns + x / CELL_PX) * 3;
-                int color = 0xFF;
-                for (int c = 0; c < 3; c++) {
-                    float top = mix(grid[(y0 * columns + x0) * 3 + c], grid[(y0 * columns + x1) * 3 + c], fx);
-                    float bottom = mix(grid[(y1 * columns + x0) * 3 + c], grid[(y1 * columns + x1) * 3 + c], fx);
-                    color = color << 8 | encode(mix(mix(top, bottom, fy), grid[own + c], MOSAIC));
+                for (int i = 0; i < columns; i++) {
+                    float weight = across[x * columns + i];
+                    for (int c = 0; c < 3; c++) {
+                        lines[(y * outWidth + x) * 3 + c] += weight * grid[(y * columns + i) * 3 + c];
+                    }
                 }
-                out[y * outWidth + x] = color;
+            }
+        }
+        int[] out = new int[outWidth * outHeight];
+        float[] pixel = new float[3];
+        for (int y = 0; y < outHeight; y++) {
+            for (int x = 0; x < outWidth; x++) {
+                java.util.Arrays.fill(pixel, 0f);
+                for (int i = 0; i < rows; i++) {
+                    float weight = down[y * rows + i];
+                    for (int c = 0; c < 3; c++) pixel[c] += weight * lines[(i * outWidth + x) * 3 + c];
+                }
+                out[y * outWidth + x] = encode(pixel, dither(x, y));
             }
         }
         return new PreviewVeil(out, outWidth, outHeight);
     }
 
-    /** Mean of each block in linear light, so bright and dark areas mix as they would out of focus. */
+    private static int scaled(int side, float longer, float target) {
+        return Math.max(1, Math.round(side / longer * target));
+    }
+
+    /** Normalised Gaussian weights of every source cell for every output position. */
+    private static float[] weights(int outputs, int cells, float sigma) {
+        float[] result = new float[outputs * cells];
+        for (int o = 0; o < outputs; o++) {
+            float total = 0f;
+            for (int i = 0; i < cells; i++) {
+                float distance = ((o + 0.5f) / outputs - (i + 0.5f) / cells) / sigma;
+                total += result[o * cells + i] = (float) Math.exp(-0.5f * distance * distance);
+            }
+            for (int i = 0; i < cells; i++) result[o * cells + i] /= total;
+        }
+        return result;
+    }
+
+    /** Mean of each cell in linear light, so bright and dark areas mix as they would out of focus. */
     private static float[] averages(int[] source, int width, int height, int columns, int rows) {
         float[] linear = new float[256];
         for (int i = 0; i < 256; i++) linear[i] = (float) Math.pow(i / 255d, 2.2d);
@@ -74,15 +103,23 @@ final class PreviewVeil {
         return sum;
     }
 
-    private static float clamp(float value, int max) {
-        return Math.max(0f, Math.min(max, value));
+    /** Below one colour step: breaks up the bands a slow 8-bit gradient would show. */
+    private static float dither(int x, int y) {
+        float value = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f);
+        return value % 1f - 0.5f;
     }
 
-    private static float mix(float a, float b, float share) {
-        return a + (b - a) * share;
+    private static int encode(float[] linear, float dither) {
+        float r = gamma(linear[0]), g = gamma(linear[1]), b = gamma(linear[2]);
+        float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+        return 0xFF << 24 | level(r, luma, dither) << 16 | level(g, luma, dither) << 8 | level(b, luma, dither);
     }
 
-    private static int encode(float linear) {
-        return Math.max(0, Math.min(255, (int) Math.round(Math.pow(linear, 1 / 2.2d) * 255d)));
+    private static float gamma(float linear) {
+        return (float) Math.pow(linear, 1 / 2.2d) * 255f;
+    }
+
+    private static int level(float value, float luma, float dither) {
+        return Math.max(0, Math.min(255, Math.round((luma + (value - luma) * SATURATION) * SHADE + dither * 0.9f)));
     }
 }

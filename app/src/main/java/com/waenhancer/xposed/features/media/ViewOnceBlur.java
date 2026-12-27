@@ -52,9 +52,12 @@ final class ViewOnceBlur {
 
     private ViewOnceBlur() { }
 
-    /** An unknown value reads as off, like a missing one. */
+    /**
+     * Missing or unknown values read as per conversation: nothing is blurred until the user picks a
+     * conversation, and the menu item that does so is there without visiting the settings first.
+     */
     static String mode(String preference) {
-        return MODE_CHAT.equals(preference) || MODE_ALL.equals(preference) ? preference : MODE_OFF;
+        return MODE_OFF.equals(preference) || MODE_ALL.equals(preference) ? preference : MODE_CHAT;
     }
 
     /** @param chat every known JID of the conversation (LID and phone form); may be empty */

@@ -151,6 +151,18 @@ class Runtime(unittest.TestCase):
         self.assertEqual('true',app.get(ns+'forceQueryable'))
         self.assertFalse(any('BridgeService' in e.get(ns+'name','') for e in app.findall('service')))
 
+    def test_injected_settings_map_offers_the_media_library(self):
+        # The panel inside WhatsApp is built from this map, not from the preference XML.
+        import json
+        source=(ROOT/'app/src/main/res/raw/waex_settings_map.json').read_text()
+        media=next(c for c in json.loads(source)['categories'] if c['id']=='media')
+        offered={p['key'] for s in media['sub_screens'] for p in s['prefs']}
+        screen=ET.parse(ROOT/'app/src/main/res/xml/fragment_media.xml')
+        ns='{http://schemas.android.com/apk/res-auto}'
+        keys={e.get(ns+'key') for e in screen.iter() if (e.get(ns+'key') or '').startswith('media_library')}
+        self.assertIn('media_library_view_once_blur',keys)
+        self.assertEqual(set(),keys-{'media_library_open'}-offered)
+
     def test_injected_settings_map_has_no_removed_controls(self):
         import json
         source=(ROOT/'app/src/main/res/raw/waex_settings_map.json').read_text()

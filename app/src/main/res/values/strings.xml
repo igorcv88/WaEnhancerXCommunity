@@ -826,7 +826,7 @@ You can still try it, but please wait for a stable version — it will be launch
     <string name="media_library_keep_view_once">Keep received view-once</string>
     <string name="media_library_keep_view_once_sum">Automatically copies every received view-once photo and video into the media library while WhatsApp still has the file, so it keeps opening like a normal photo or video after WhatsApp stops providing it (for example “Photo expired”). Media WhatsApp already dropped before this was on cannot be recovered.</string>
     <string name="view_once_blur">Blur view-once previews</string>
-    <string name="view_once_blur_sum">Shows view-once photos and videos in the conversation as a soft mosaic made from their own colours. “Per conversation” adds “Blur view-once photos” to each conversation\'s ⋮ menu. “All conversations” blurs everywhere, and the same menu can show a single conversation. Tapping the preview opens the original.</string>
+    <string name="view_once_blur_sum">Shows view-once photos and videos in the conversation out of focus, like behind frosted glass, in their own colours. “Per conversation” adds “Blur view-once photos” to each conversation\'s ⋮ menu. “All conversations” blurs everywhere, and the same menu can show a single conversation. Tapping the preview opens the original.</string>
     <string name="view_once_blur_off">Off</string>
     <string name="view_once_blur_chat">Per conversation</string>
     <string name="view_once_blur_all">All conversations</string>

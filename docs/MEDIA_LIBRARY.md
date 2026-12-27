@@ -184,9 +184,9 @@ WhatsApp or a file manager can be undone; cloud/WhatsApp backups may include it.
 itself then treats the message as downloaded, and lists it in "Media, links and docs", is
 **unproven** (device check 11). When off or refused, the overlay is used.
 
-Blurred previews: `media_library_view_once_blur` (off, per conversation, all conversations) replaces
-the photo in a view-once bubble with a soft mosaic of its own colours (`PreviewVeil`, 10 blocks on
-the longer side). `ViewOnceBlur` holds the policy and the per-conversation choices, made in the
+Blurred previews: `media_library_view_once_blur` (off, per conversation by default, all conversations) replaces
+the photo in a view-once bubble with an out-of-focus version of itself (`PreviewVeil`, a Gaussian of
+7.5% of the longer side, slightly darkened). `ViewOnceBlur` holds the policy and the per-conversation choices, made in the
 conversation's ⋮ menu and stored in WhatsApp's private preferences. The bubble keeps its size, and a
 failed blur shows a plain colour, never the photo. The footer of the bubble (`ViewOnceMetaLine`) has
 the parts of a normal message: time, sending device, and ticks or the read-receipt eye.

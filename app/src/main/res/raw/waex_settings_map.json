@@ -1234,6 +1234,55 @@
               "summary": "Show button to download view once media"
             },
             {
+              "key": "media_library",
+              "type": "switch",
+              "value_type": "boolean",
+              "default": false,
+              "title": "@string/media_library",
+              "summary": "@string/media_library_sum"
+            },
+            {
+              "key": "media_library_keep_view_once",
+              "type": "switch",
+              "value_type": "boolean",
+              "default": true,
+              "title": "@string/media_library_keep_view_once",
+              "summary": "@string/media_library_keep_view_once_sum",
+              "dep": "media_library"
+            },
+            {
+              "key": "media_library_view_once_blur",
+              "type": "list",
+              "value_type": "string",
+              "default": "chat",
+              "title": "@string/view_once_blur",
+              "summary": "%s",
+              "entries": [
+                {
+                  "label": "@string/view_once_blur_off",
+                  "value": "off"
+                },
+                {
+                  "label": "@string/view_once_blur_chat",
+                  "value": "chat"
+                },
+                {
+                  "label": "@string/view_once_blur_all",
+                  "value": "all"
+                }
+              ],
+              "dep": "media_library"
+            },
+            {
+              "key": "media_library_restore_to_whatsapp",
+              "type": "switch",
+              "value_type": "boolean",
+              "default": true,
+              "title": "@string/media_library_restore_to_whatsapp",
+              "summary": "@string/media_library_restore_to_whatsapp_sum",
+              "dep": "media_library"
+            },
+            {
               "key": "download_video_note",
               "type": "switch",
               "value_type": "boolean",

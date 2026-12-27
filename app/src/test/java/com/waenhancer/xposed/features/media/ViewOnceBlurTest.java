@@ -83,8 +83,9 @@ public class ViewOnceBlurTest {
 
     @Test
     public void unknownModeReadsAsOff() {
-        assertEquals(MODE_OFF, ViewOnceBlur.mode(null));
-        assertEquals(MODE_OFF, ViewOnceBlur.mode("x"));
+        assertEquals(MODE_CHAT, ViewOnceBlur.mode(null));
+        assertEquals(MODE_CHAT, ViewOnceBlur.mode("x"));
+        assertEquals(MODE_OFF, ViewOnceBlur.mode(MODE_OFF));
         assertEquals(MODE_ALL, ViewOnceBlur.mode("all"));
     }
 }
