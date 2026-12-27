@@ -172,9 +172,9 @@ public class MediaLibraryHook extends Feature {
             XposedBridge.log("[WAEX] MediaLibrary conversation menu unavailable: " + failure);
         }
         try {
-            BubbleTaps.install();
+            BubbleTapTrace.install();
         } catch (Throwable failure) {
-            XposedBridge.log("[WAEX] MediaLibrary tap fallback unavailable: " + failure);
+            XposedBridge.log("[WAEX] MediaLibrary tap trace unavailable: " + failure);
         }
         ConversationItemListener.conversationListeners.add(new ConversationItemListener.OnConversationItemListener() {
             @Override
@@ -675,6 +675,7 @@ public class MediaLibraryHook extends Feature {
                         .putExtra("token", token);
                 activity.startActivity(intent);
                 STAGES.hit("gallery_started");
+                BubbleTapTrace.opened();
             } catch (Throwable failure) {
                 STAGES.hit("gallery_start_failed_" + failure.getClass().getSimpleName());
                 toast(R.string.media_library_unavailable, "The media library could not be opened");
@@ -1087,7 +1088,7 @@ public class MediaLibraryHook extends Feature {
             // copy, never WhatsApp's view-once viewer (which would consume the message).
             if (presentAsMediaBubble(row, thumb, bitmap, shown, message, isBlurred(ref), afterLayout)) {
                 redirectClick(row, thumb, ref, shown.uuid, message);
-                makeBubbleOpen(row, ref, shown.uuid, message);
+                makeBubbleOpen(row, ref, shown.uuid, message, afterLayout);
                 shown(row, ref, shown);
             }
             return;
@@ -1212,7 +1213,7 @@ public class MediaLibraryHook extends Feature {
 
         // The row grows after WhatsApp already laid out (and possibly scrolled to the bottom of)
         // the list with the pill's height; a list that sat at its bottom stays there.
-        AbsListView list = afterLayout ? BubbleTaps.listOf(row) : null;
+        AbsListView list = afterLayout ? BubbleTapTrace.listOf(row) : null;
         int oldHeight = body.getHeight();
         int newHeight = size[1];
         if (hasCaption && list != null && oldHeight > 0) {
@@ -1269,7 +1270,7 @@ public class MediaLibraryHook extends Feature {
          * already set a child's visibility or the body's size, its value wins.
          */
         void restore() {
-            BubbleTaps.unregister(bubbleRoot);
+            BubbleTapTrace.unregister(bubbleRoot);
             body.removeView(bubbleRoot);
             for (int i = 0; i < hidden.size(); i++) {
                 View child = hidden.get(i);
@@ -1323,12 +1324,14 @@ public class MediaLibraryHook extends Feature {
      * WhatsApp's view-once body does not always have a click listener to replace, and the bubble
      * was then dead to taps. The listener leaves with the bubble in {@link BubbleState#restore}.
      */
-    private static void makeBubbleOpen(ViewGroup row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce) {
+    private static void makeBubbleOpen(ViewGroup row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce,
+                                       boolean afterLayout) {
         Object state = XposedHelpers.getAdditionalInstanceField(row, TAG_BUBBLE);
         if (!(state instanceof BubbleState)) return;
         View bubble = ((BubbleState) state).bubbleRoot;
         bubble.setOnClickListener(v -> {
             STAGES.hit("view_once_bubble_tapped");
+            BubbleTapTrace.clicked();
             openGalleryForRow(row, ref, uuid, viewOnce);
         });
         // The bubble now receives the touch, so a long press is handed to WhatsApp's own selection.
@@ -1339,8 +1342,7 @@ public class MediaLibraryHook extends Feature {
             }
             return row.performLongClick();
         });
-        // A tap that never reaches the listener above is caught at the window.
-        BubbleTaps.register(bubble, row, ref.cacheKey(), () -> openGalleryForRow(row, ref, uuid, viewOnce));
+        BubbleTapTrace.register(bubble, afterLayout);
     }
 
     /**
@@ -1351,7 +1353,7 @@ public class MediaLibraryHook extends Feature {
      * @param viewOnce the row's message when it is view-once, so that opening it can be reported
      */
     private static void openGalleryForRow(View row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce) {
-        if (ref == null || ref.chatJid == null || ref.chatJid.isEmpty() || !BubbleTaps.claimOpen()) return;
+        if (ref == null || ref.chatJid == null || ref.chatJid.isEmpty()) return;
         Context context = row.getContext();
         while (!(context instanceof Activity) && context instanceof android.content.ContextWrapper) {
             Context base = ((android.content.ContextWrapper) context).getBaseContext();

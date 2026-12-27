@@ -190,10 +190,8 @@ the photo in a view-once bubble with an out-of-focus version of itself (`Preview
 conversation's ⋮ menu and stored in WhatsApp's private preferences. The bubble keeps its size, and a
 failed blur shows a plain colour, never the photo. The footer of the bubble (`ViewOnceMetaLine`) has
 the parts of a normal message: time, sending device, and ticks or the read-receipt eye. Videos show a play symbol. The bubble has its own click listener, because the native
-body does not always have one to replace. `BubbleTaps` also reads each gesture on a bubble at the
-window: when the bubble did not react to a tap, it opens the copy itself, unless the list was
-moving, messages are being selected, a smaller control lies there or the touch went to something
-outside the list (`BubbleTapPolicy`). Each tap logs one `MediaLibraryTap` line.
+body does not always have one to replace. `BubbleTapTrace` is a temporary
+diagnostic: it logs where a tap on a view-once row goes (`MediaLibraryTap`) and changes nothing.
 
 View-once tab in WhatsApp's media screen: `ViewOnceGalleryTab` adds a "View once" chip to
 `com.whatsapp.gallery.ui.MediaGalleryActivity` (`chip_layout`, IDs from the owner's 2026-11-26
