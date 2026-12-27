@@ -958,6 +958,14 @@ public class FeatureCatalog {
                                 null,
                                 Arrays.asList("video", "resolution", "real")));
 
+                catalog.add(new SearchableFeature("video_uhd_trial",
+                                context.getString(R.string.video_uhd_trial),
+                                context.getString(R.string.video_uhd_trial_sum),
+                                SearchableFeature.Category.MEDIA,
+                                SearchableFeature.FragmentType.MEDIA,
+                                null,
+                                Arrays.asList("video", "resolution", "uhd", "4k")));
+
                 catalog.add(new SearchableFeature("video_maxfps",
                                 context.getString(R.string.send_video_in_60fps),
                                 context.getString(R.string.send_video_in_60fps_sum),

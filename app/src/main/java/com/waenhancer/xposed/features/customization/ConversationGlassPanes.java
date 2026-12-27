@@ -1,5 +1,6 @@
 package com.waenhancer.xposed.features.customization;
 
+import com.waenhancer.xposed.utils.PreviewMetrics;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Rect;
@@ -192,7 +193,9 @@ final class ConversationGlassPanes {
         final WeakHashMap<View, float[]> recordingMicOffsets = new WeakHashMap<>();
         /** Incremented on each global layout; with the fingerprint it gates per-frame work. */
         long layoutGeneration, sampledGeneration = -1L;
-        int footerFingerprint;
+        int footerFingerprint, composerOwner, sampledFrames, skippedFrames, placements, fallbacks;
+        int progressSample = -1;
+        final SegmentedChromeLayout.Motion composerMotion = new SegmentedChromeLayout.Motion();
         /** Decoration (native backing clear, quote, mic) still owed for the current geometry. */
         boolean decorationPending;
         int decorationAttempts;
@@ -983,7 +986,7 @@ final class ConversationGlassPanes {
      * keeps the committed single pill. ComposerGeometry/ComposerTransition still decide the
      * committed pill; this only narrows its drawing.
      */
-    private void syncComposerSegments(Screen screen, ViewGroup footer, View input, View quote, float d) {
+    private void syncComposerSegments(Screen screen, ViewGroup footer, View input, View quote, float d, int diameter) {
         GlassPane pane = screen.composer;
         if (pane == null) return;
         SegmentedChromeLayout.Composer split = null;
@@ -996,6 +999,15 @@ final class ConversationGlassPanes {
             Rect p = screen.committedPane;
             boolean rtl = footer.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
             float progress = 0f;
+            int owner = 31 * (31 * System.identityHashCode(attach) + System.identityHashCode(parentView(input)))
+                    + footer.getWidth() + (rtl ? 1 : 0);
+            if (screen.composerOwner != owner) {
+                screen.composerOwner = owner;
+                screen.composerMotion.reset();
+            }
+            View editor = findById(input, "entry");
+            if (!(editor instanceof android.widget.EditText)) editor = input.findFocus();
+            boolean typing = editor instanceof android.widget.EditText && ((android.widget.EditText) editor).length() > 0;
             if (buttons[0] != null) attachAlpha = relativeAlpha(attach, footer);
             if (buttons[1] != null) cameraAlpha = relativeAlpha(camera, footer);
             if (buttons[0] != null && buttons[1] != null) {
@@ -1009,16 +1021,33 @@ final class ConversationGlassPanes {
                 buttons[1][2] -= cameraDx;
                 int distance = (buttons[1][0] + buttons[1][2] - buttons[0][0] - buttons[0][2]) / 2;
                 if (distance != 0 && dx != 0) {
-                    progress = Math.max(0f, Math.min(1f, (float) dx / distance));
+                    progress = screen.composerMotion.nativePosition((float) dx / distance);
                 } else {
-                    progress = legacyComposerProgress(attach, camera, input, 1f - cameraAlpha);
+                    progress = legacyComposerProgress(screen.composerMotion, attach, camera, input, typing, 1f - cameraAlpha);
                 }
                 cameraAlpha = Math.min(cameraAlpha, 1f - progress);
+            } else {
+                progress = screen.composerMotion.nativePosition(typing && buttons[1] == null ? 1f : 0f);
             }
+            boolean multiline = editor instanceof android.widget.EditText field && field.getLineCount() > 0
+                    ? field.getLineCount() > 1 : p.height() > diameter + Math.round(16f * d);
             split = SegmentedChromeLayout.composer(footer.getWidth(), new int[]{p.left, p.top, p.right, p.bottom},
-                    buttons, Math.round(CHROME_GAP_DP * d), d,
-                    rtl);
-            if (split != null) SegmentedChromeLayout.followComposer(split, progress, rtl);
+                    buttons, Math.round(CHROME_GAP_DP * d), d, rtl, diameter, multiline);
+            if (split != null) {
+                SegmentedChromeLayout.animateComposer(split, progress, rtl);
+                attachAlpha *= 1f - progress;
+                if (PreviewMetrics.ENABLED && screen.progressSample != Math.round(progress * 1000)) {
+                    screen.progressSample = Math.round(progress * 1000);
+                    PreviewMetrics.emit(PreviewMetrics.Event.C02, screen.progressSample, diameter,
+                            split.text[3] - split.text[1], rtl ? 1 : 0);
+                    if (screen.progressSample == 0 || screen.progressSample == 1000)
+                        PreviewMetrics.emit(PreviewMetrics.Event.C03, screen.sampledFrames, screen.skippedFrames,
+                                screen.placements, screen.fallbacks);
+                }
+                if (GlassProbe.enabled()) GlassProbe.event("COMPOSER_FRAME", footer,
+                        "progress=" + progress + " diameter=" + diameter + " height=" + (split.text[3] - split.text[1])
+                        + " sampled=" + screen.sampledFrames + " skipped=" + screen.skippedFrames);
+            }
         }
         if (split == null) {
             unsplitComposer(screen, d);
@@ -1028,6 +1057,7 @@ final class ConversationGlassPanes {
         if (!(screen.composerText.left == split.text[0] && screen.composerText.top == split.text[1]
                 && screen.composerText.right == split.text[2] && screen.composerText.bottom == split.text[3])) {
             screen.composerText.set(split.text[0], split.text[1], split.text[2], split.text[3]);
+            screen.placements++;
             pane.placeNow(split.text[0], split.text[1], split.text[2], split.text[3], radius);
         }
         for (int i = 0; i < screen.composerButtons.length; i++) {
@@ -1052,6 +1082,7 @@ final class ConversationGlassPanes {
             button.setSuspended(screen.suspended);
             if (button.getLeft() != circle[0] || button.getTop() != circle[1]
                     || button.getRight() != circle[2] || button.getBottom() != circle[3]) {
+                screen.placements++;
                 button.placeNow(circle[0], circle[1], circle[2], circle[3], (circle[2] - circle[0]) / 2f);
             }
         }
@@ -1060,8 +1091,11 @@ final class ConversationGlassPanes {
 
     /** Back to the committed single pill (recorder, reply, option off, unrecognised layout). */
     private static void unsplitComposer(Screen screen, float d) {
+        screen.composerMotion.reset();
         for (GlassPane button : screen.composerButtons) hideSegment(button);
         if (screen.composerText.isEmpty()) return;
+        screen.fallbacks++;
+        screen.progressSample = -1;
         screen.composerText.setEmpty();
         Rect p = screen.committedPane;
         if (screen.composer != null && !p.isEmpty()) {
@@ -1078,19 +1112,18 @@ final class ConversationGlassPanes {
 
     // Draw-time View animations do not change getLocationOnScreen(). Read their clock
     // without calling getTransformation(), which could dispatch listeners or end them.
-    private static float legacyComposerProgress(View attach, View camera, View input, float fallback) {
+    private static float legacyComposerProgress(SegmentedChromeLayout.Motion clock, View attach, View camera,
+                                                View input, boolean typing, float fallback) {
         android.view.animation.Animation motion = composerAnimation(attach, input);
         if (motion == null) motion = composerAnimation(camera, input);
-        if (motion == null || motion.getDuration() <= 0) return fallback;
-        View editor = input.findFocus();
-        if (!(editor instanceof android.widget.EditText)) return fallback;
+        if (motion == null || motion.getDuration() <= 0) return clock.nativePosition(fallback);
         long start = motion.getStartTime();
         long elapsed = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
                 - start - motion.getStartOffset();
         float t = start < 0 ? 0f : Math.min(1f, Math.max(0f, (float) elapsed / motion.getDuration()));
         if (motion.getInterpolator() != null) t = motion.getInterpolator().getInterpolation(t);
         t = Math.min(1f, Math.max(0f, t));
-        return ((android.widget.EditText) editor).length() == 0 ? 1f - t : t;
+        return clock.sample(((long) System.identityHashCode(motion) << 32) ^ Math.max(0L, start), typing, t);
     }
 
     private static android.view.animation.Animation composerAnimation(View child, View input) {
@@ -1810,7 +1843,13 @@ final class ConversationGlassPanes {
         Object material = host.material(screen.root.get());
         int fingerprint = footerFingerprint(screen, footer, input, material);
         if (fingerprint == screen.footerFingerprint && screen.sampledGeneration == screen.layoutGeneration
-                && !screen.transition.pending() && !screen.decorationPending && !screen.draftGuard.pending()) return;
+                && !screen.transition.pending() && !screen.decorationPending && !screen.draftGuard.pending()) {
+            if (PreviewMetrics.ENABLED && (screen.skippedFrames & 127) == 0)
+                PreviewMetrics.emit(PreviewMetrics.Event.C01, screen.sampledFrames, screen.skippedFrames);
+            screen.skippedFrames++;
+            return;
+        }
+        screen.sampledFrames++;
         if (GlassProbe.enabled()) GlassProbe.event("FOOTER_SAMPLE", footer,
                 "epoch=" + screen.transition.epoch() + " state=" + screen.transition.state()
                         + " fingerprintChanged=" + (fingerprint != screen.footerFingerprint)
@@ -2106,7 +2145,8 @@ final class ConversationGlassPanes {
                     "composer-action-gap", "capsule=" + l + "," + t + "," + r + "," + b
                     + " action=" + actionRect + " state=" + screen.transition.state());
         }
-        syncComposerSegments(screen, footer, input, findReplyPreview(footer), d);
+        syncComposerSegments(screen, footer, input, findReplyPreview(footer), d,
+                Math.min(actionRect.width(), actionRect.height()));
         return true;
     }
 
@@ -2201,6 +2241,23 @@ final class ConversationGlassPanes {
         hash = 31 * hash + (material == null ? 0 : material.hashCode());
         hash = mix(hash, screen, footer);
         hash = mix(hash, screen, input);
+        if (input != null) {
+            View attach = findById(input, "input_attach_button");
+            View camera = findById(input, "camera_btn");
+            hash = composerHash(hash, screen, attach, input);
+            hash = composerHash(hash, screen, camera, input);
+            View editor = findById(input, "entry");
+            if (!(editor instanceof android.widget.EditText)) editor = input.findFocus();
+            if (editor instanceof android.widget.EditText) {
+                hash = 31 * hash + (((android.widget.EditText) editor).length() == 0 ? 0 : 1);
+            }
+            // Legacy View animations may leave layout and property translation unchanged.
+            // Advance the sample only while an observed host animation is active.
+            if (composerAnimation(attach, input) != null || composerAnimation(camera, input) != null) {
+                long frame = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                hash = 31 * hash + (int) (frame ^ (frame >>> 32));
+            }
+        }
         hash = mix(hash, screen, findById(footer, "conversation_entry_action_button"));
         hash = mix(hash, screen, findById(footer, "voice_note_stub"));
         hash = mix(hash, screen, findById(footer, "voice_note_draft_layout_v2"));
@@ -2209,6 +2266,18 @@ final class ConversationGlassPanes {
         hash = mix(hash, screen, findById(footer, "quoted_message_preview_container_v2"));
         hash = mix(hash, screen, findById(footer, "quoted_message_preview_container"));
         hash = mix(hash, screen, findById(footer, "voice_note_draft_audio_visualizer"));
+        return hash;
+    }
+
+    private static int composerHash(int hash, Screen screen, View child, View input) {
+        hash = mix(hash, screen, child);
+        for (View v = child; v != null && v != input; v = parentView(v)) {
+            hash = 31 * hash + System.identityHashCode(v);
+            hash = 31 * hash + Float.floatToIntBits(v.getAlpha());
+            hash = 31 * hash + Float.floatToIntBits(v.getScaleX());
+            hash = 31 * hash + Float.floatToIntBits(v.getScaleY());
+            hash = 31 * hash + Float.floatToIntBits(v.getTranslationX());
+        }
         return hash;
     }
 

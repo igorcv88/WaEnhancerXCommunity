@@ -89,7 +89,7 @@ public final class SegmentedChromeLayout {
         public final int[] text;
         public final int[][] circles;
 
-        private int endCorrection;
+
 
         Composer(int[] text, int[][] circles) { this.text = text; this.circles = circles; }
     }
@@ -99,6 +99,17 @@ public final class SegmentedChromeLayout {
      * WhatsApp laid them out. {@code buttons} entries may be null (hidden); at least one is needed.
      */
     public static Composer composer(int width, int[] pill, int[][] buttons, int gap, float density, boolean rtl) {
+        return composer(width, pill, buttons, gap, density, rtl, Math.round(SEGMENT_DP * density));
+    }
+
+    public static Composer composer(int width, int[] pill, int[][] buttons, int gap, float density,
+                                     boolean rtl, int actionDiameter) {
+        boolean multiline = pill != null && pill[3] - pill[1] > actionDiameter + Math.round(16f * density);
+        return composer(width, pill, buttons, gap, density, rtl, actionDiameter, multiline);
+    }
+
+    public static Composer composer(int width, int[] pill, int[][] buttons, int gap, float density,
+                                     boolean rtl, int actionDiameter, boolean multiline) {
         if (pill == null || pill[2] <= pill[0] || pill[3] <= pill[1] || buttons == null) return null;
         int count = 0;
         for (int[] button : buttons) if (button != null && button[2] > button[0] && button[3] > button[1]) count++;
@@ -113,33 +124,26 @@ public final class SegmentedChromeLayout {
             int cx = (b[i][0] + b[i][2]) / 2, cy = (b[i][1] + b[i][3]) / 2;
             if (cx <= p[0] || cx >= p[2] || cy <= p[1] || cy >= p[3]) return null;
         }
-        int diameter = Math.min(p[3] - p[1], Math.round(SEGMENT_DP * density));
+        int diameter = Math.min(p[3] - p[1], actionDiameter);
         int[] centres = new int[buttons.length];
         for (int i = 0; i < b.length; i++) {
             if (b[i] != null) centres[i] = (b[i][0] + b[i][2]) / 2;
         }
-        // Share the missing gutter between the two decorations. Keep native hit targets intact.
+        // Never slide decoration away from the corresponding native touch target.
         if (b.length == 2 && b[0] != null && b[1] != null) {
-            int spacing = centres[1] - centres[0];
-            if (spacing < diameter / 2) return null;
-            int extra = Math.max(0, diameter + gap - spacing);
-            int rightShift = Math.min(extra / 2, Math.max(0, p[2] - centres[1] - diameter / 2));
-            centres[1] += rightShift;
-            centres[0] -= extra - rightShift;
+            diameter = Math.min(diameter, centres[1] - centres[0]);
+        }
+        int cy = -1;
+        for (int i = 0; i < b.length; i++) if (b[i] != null) {
+            diameter = Math.min(diameter, 2 * Math.min(centres[i] - p[0], p[2] - centres[i]));
+            if (cy < 0) cy = (b[i][1] + b[i][3]) / 2;
         }
         if (diameter < Math.round(MIN_SEGMENT_DP * density)) return null;
-        int cy = (p[1] + p[3]) / 2;
-        // Preserve taller multiline fields and align the controls with their native row.
         int top = p[1], bottom = p[3];
-        if (bottom - top <= Math.round(60f * density)) {
+        cy = Math.max(top + diameter / 2, Math.min(bottom - (diameter + 1) / 2, cy));
+        if (!multiline) {
             top = cy - diameter / 2;
             bottom = top + diameter;
-        } else {
-            for (int[] button : b) if (button != null) {
-                cy = Math.max(top + diameter / 2, Math.min(bottom - diameter / 2,
-                        (button[1] + button[3]) / 2));
-                break;
-            }
         }
         int[][] circles = new int[buttons.length][];
         int firstLeft = Integer.MAX_VALUE;
@@ -155,12 +159,44 @@ public final class SegmentedChromeLayout {
             text = mirror(text, width);
             for (int i = 0; i < circles.length; i++) circles[i] = mirror(circles[i], width);
         }
-        Composer result = new Composer(text, circles);
-        if (b.length == 2 && b[1] != null) {
-            int correction = (b[1][0] + b[1][2]) / 2 - centres[1];
-            result.endCorrection = rtl ? -correction : correction;
+        return new Composer(text, circles);
+    }
+
+    /** One clock per screen. A replacement or reversed legacy animation starts where the last frame ended. */
+    public static final class Motion {
+        private float position, origin;
+        private boolean known, forward;
+        private long epoch;
+        public void reset() { known = false; }
+        public float nativePosition(float value) {
+            known = true;
+            epoch = Long.MIN_VALUE;
+            position = Math.max(0f, Math.min(1f, value));
+            return position;
         }
-        return result;
+        public float sample(long id, boolean typing, float fraction) {
+            if (!known || id != epoch || typing != forward) {
+                origin = known ? position : (typing ? 0f : 1f);
+                forward = typing;
+                epoch = id;
+                known = true;
+            }
+            float t = Math.max(0f, Math.min(1f, fraction));
+            position = origin + ((typing ? 1f : 0f) - origin) * t;
+            return position;
+        }
+    }
+
+    /** Operate once on a fresh resting layout, never on the previous frame. */
+    public static void animateComposer(Composer c, float progress, boolean rtl) {
+        if (c == null || c.circles.length == 0 || c.circles[0] == null || progress <= 0f) return;
+        followComposer(c, progress, rtl);
+        if (progress >= 1f) {
+            integrateAttachment(c, rtl);
+            return;
+        }
+        int edge = rtl ? 0 : 2;
+        c.text[edge] += Math.round((c.circles[0][edge] - c.text[edge]) * progress);
     }
 
     /** Move the text edge and clip together; the fading camera contracts in the remaining space. */
@@ -168,7 +204,7 @@ public final class SegmentedChromeLayout {
         if (progress <= 0f || c.circles.length != 2) return;
         int[] clip = c.circles[0], camera = c.circles[1];
         if (clip == null || camera == null) return;
-        int shift = Math.round((camera[0] + c.endCorrection - clip[0]) * Math.min(1f, progress));
+        int shift = Math.round((camera[0] - clip[0]) * Math.min(1f, progress));
         clip[0] += shift;
         clip[2] += shift;
         c.text[rtl ? 0 : 2] += shift;
@@ -181,6 +217,16 @@ public final class SegmentedChromeLayout {
         else camera[0] += shrink;
         camera[1] += shrink / 2;
         camera[3] -= shrink - shrink / 2;
+    }
+
+    /** Finish the typing state with the attachment inside the text capsule. */
+    public static void integrateAttachment(Composer c, boolean rtl) {
+        if (c == null || c.circles.length == 0 || c.circles[0] == null) return;
+        int[] attach = c.circles[0];
+        if (rtl) c.text[0] = Math.min(c.text[0], attach[0]);
+        else c.text[2] = Math.max(c.text[2], attach[2]);
+        c.circles[0] = null;
+        if (c.circles.length > 1) c.circles[1] = null;
     }
 
     static int[] mirror(int[] r, int width) {

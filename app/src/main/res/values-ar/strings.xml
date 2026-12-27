@@ -142,8 +142,8 @@
     <string name="default_color">تعيين اللون #00000000 إلى اللون الافتراضي</string>
     <string name="enable_confirmation_to_send_sticker">تأكيد قبل إرسال الملصق</string>
     <string name="enable_confirmation_to_send_sticker_sum">إظهار مربع حوار قبل إرسال الملصق</string>
-    <string name="increase_video_size_limit">زيادة حجم الفيديو (ميغابايت)</string>
-    <string name="increase_video_size_limit_sum">زيادة الحد الأقصى لحجم الفيديو إلى 200 ميغابايت</string>
+    <string name="increase_video_size_limit">ميزانية تقديرية لحجم فيديو HD (MiB)</string>
+    <string name="increase_video_size_limit_sum">ميزانية تقديرية بالـ MiB (كل MiB يساوي 1,048,576 بايت). قد يختلف الحجم النهائي وقد يرفض الخادم الرفع.</string>
     <string name="send_video_in_real_resolution">إرسال الفيديو بدقة حقيقية</string>
     <string name="send_video_in_real_resolution_sum">إرسال الفيديو بالدقة الحقيقية للحالة والمجموعة والمحادثات</string>
     <string name="send_video_in_60fps">إرسال الفيديو إلى 60fps</string>
