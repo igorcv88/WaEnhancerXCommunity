@@ -186,10 +186,12 @@ itself then treats the message as downloaded, and lists it in "Media, links and 
 
 Blurred previews: `media_library_view_once_blur` (off, per conversation by default, all conversations) replaces
 the photo in a view-once bubble with an out-of-focus version of itself (`PreviewVeil`, a Gaussian of
-7.5% of the longer side, slightly darkened). `ViewOnceBlur` holds the policy and the per-conversation choices, made in the
+3.8% of the longer side). `ViewOnceBlur` holds the policy and the per-conversation choices, made in the
 conversation's ⋮ menu and stored in WhatsApp's private preferences. The bubble keeps its size, and a
 failed blur shows a plain colour, never the photo. The footer of the bubble (`ViewOnceMetaLine`) has
-the parts of a normal message: time, sending device, and ticks or the read-receipt eye.
+the parts of a normal message: time, sending device, and ticks or the read-receipt eye. A label next to the view-once badge says
+whether the item is a photo or a video. The bubble has its own click listener, because the native
+body does not always have one to replace.
 
 View-once tab in WhatsApp's media screen: `ViewOnceGalleryTab` adds a "View once" chip to
 `com.whatsapp.gallery.ui.MediaGalleryActivity` (`chip_layout`, IDs from the owner's 2026-11-26

@@ -24,8 +24,8 @@ public class PreviewVeilTest {
         PreviewVeil veil = PreviewVeil.render(photo, 200, 100);
         int row = veil.height / 2 * veil.width;
         int left = veil.pixels[row], right = veil.pixels[row + veil.width - 1];
-        assertTrue(red(left) > 200 && (left & 0xFF) < 5);
-        assertTrue(red(right) < 5 && (right & 0xFF) > 200);
+        assertTrue(red(left) > 250 && (left & 0xFF) < 5);
+        assertTrue(red(right) < 5 && (right & 0xFF) > 250);
     }
 
     @Test
@@ -33,12 +33,22 @@ public class PreviewVeilTest {
         // Black and white squares of 1/32 of the photo: full contrast in, a flat grey out.
         int[] photo = new int[256 * 256];
         for (int i = 0; i < photo.length; i++) photo[i] = (i % 256 / 8 + i / 256 / 8) % 2 == 0 ? 0xFFFFFFFF : 0xFF000000;
+        PreviewVeil veil = PreviewVeil.render(photo, 256, 256);
+        assertTrue(contrast(veil, 4) <= 3);
+        // At the very edge the average has fewer neighbours, so a faint trace is left.
+        assertTrue(contrast(veil, 0) <= 20);
+    }
+
+    private static int contrast(PreviewVeil veil, int margin) {
         int min = 255, max = 0;
-        for (int color : PreviewVeil.render(photo, 256, 256).pixels) {
-            min = Math.min(min, red(color));
-            max = Math.max(max, red(color));
+        for (int y = margin; y < veil.height - margin; y++) {
+            for (int x = margin; x < veil.width - margin; x++) {
+                int level = red(veil.pixels[y * veil.width + x]);
+                min = Math.min(min, level);
+                max = Math.max(max, level);
+            }
         }
-        assertTrue("contrast left: " + (max - min), max - min <= 6);
+        return max - min;
     }
 
     @Test
@@ -48,7 +58,7 @@ public class PreviewVeilTest {
         PreviewVeil veil = PreviewVeil.render(photo, 256, 256);
         int row = veil.height / 2 * veil.width;
         for (int x = 1; x < veil.width; x++) {
-            assertTrue(Math.abs(red(veil.pixels[row + x]) - red(veil.pixels[row + x - 1])) < 32);
+            assertTrue(Math.abs(red(veil.pixels[row + x]) - red(veil.pixels[row + x - 1])) < 48);
         }
     }
 
@@ -58,7 +68,7 @@ public class PreviewVeilTest {
             PreviewVeil veil = PreviewVeil.render(fill(size[0] * size[1], 0xFF808080), size[0], size[1]);
             assertEquals(PreviewVeil.OUTPUT, Math.max(veil.width, veil.height));
             assertEquals(veil.width * veil.height, veil.pixels.length);
-            assertEquals(0x80 * PreviewVeil.SHADE, red(veil.pixels[veil.pixels.length / 2]), 1);
+            assertEquals(0x80, red(veil.pixels[veil.pixels.length / 2]), 1);
         }
     }
 

@@ -7,15 +7,13 @@ package com.waenhancer.xposed.features.media;
  */
 final class PreviewVeil {
     /** Blur radius (standard deviation) as a share of the longer side. */
-    static final float SIGMA = 0.075f;
+    static final float SIGMA = 0.038f;
     /** Longer side of the result. The blur leaves nothing finer, so scaling it up stays smooth. */
     static final int OUTPUT = 96;
     /** Longer side of the averaged source, well below the blur radius. */
-    private static final int SAMPLE = 32;
+    private static final int SAMPLE = 48;
     /** Averaging greys the colours; this brings them back to what the photo looks like. */
     private static final float SATURATION = 1.25f;
-    /** Slight darkening: reads as covered, and keeps the white footer legible. */
-    static final float SHADE = 0.8f;
 
     final int[] pixels;
     final int width;
@@ -120,6 +118,6 @@ final class PreviewVeil {
     }
 
     private static int level(float value, float luma, float dither) {
-        return Math.max(0, Math.min(255, Math.round((luma + (value - luma) * SATURATION) * SHADE + dither * 0.9f)));
+        return Math.max(0, Math.min(255, Math.round(luma + (value - luma) * SATURATION + dither * 0.9f)));
     }
 }
