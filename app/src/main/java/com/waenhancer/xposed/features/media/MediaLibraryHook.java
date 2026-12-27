@@ -55,7 +55,6 @@ import com.waenhancer.xposed.features.general.Others;
 import com.waenhancer.xposed.features.general.SeenTick;
 import com.waenhancer.xposed.features.listeners.ConversationItemListener;
 import com.waenhancer.xposed.utils.ReflectionUtils;
-import com.waenhancer.xposed.utils.DesignUtils;
 import com.waenhancer.xposed.utils.Utils;
 
 import java.io.File;
@@ -661,6 +660,7 @@ public class MediaLibraryHook extends Feature {
         }
         String token = result == null ? null : result.getString("token");
         if (token == null) {
+            STAGES.hit("gallery_token_missing");
             toast(R.string.media_library_unavailable, "The media library could not be opened");
             return false;
         }
@@ -669,7 +669,9 @@ public class MediaLibraryHook extends Feature {
                 Intent intent = new Intent().setComponent(new ComponentName(BuildConfig.APPLICATION_ID, GALLERY_ALIAS))
                         .putExtra("token", token);
                 activity.startActivity(intent);
+                STAGES.hit("gallery_started");
             } catch (Throwable failure) {
+                STAGES.hit("gallery_start_failed_" + failure.getClass().getSimpleName());
                 toast(R.string.media_library_unavailable, "The media library could not be opened");
             }
         });
@@ -1166,8 +1168,9 @@ public class MediaLibraryHook extends Feature {
                 shown.isVideo,
                 hasCaption || meta.isEmpty() ? null : meta);
         // The hidden native footer no longer speaks for the message.
-        mediaView.setContentDescription(meta.description.isEmpty() ? mediaView.kindLabel
-                : mediaView.kindLabel + ", " + meta.description);
+        String kind = shown.isVideo ? text(R.string.media_library_video, "Video")
+                : text(R.string.media_library_photo, "Photo");
+        mediaView.setContentDescription(meta.description.isEmpty() ? kind : kind + ", " + meta.description);
         bubbleRoot.addView(mediaView, new android.widget.LinearLayout.LayoutParams(size[0], size[1]));
 
         if (hasCaption) {
@@ -1333,6 +1336,32 @@ public class MediaLibraryHook extends Feature {
             }
             return row.performLongClick();
         });
+        bubble.post(() -> {
+            View cover = coveringView(bubble, row);
+            if (cover == null) return;
+            String id = new ViewNode(cover).idName();
+            STAGES.hit("view_once_bubble_covered_by_" + (id == null ? cover.getClass().getSimpleName() : id));
+        });
+    }
+
+    /** A clickable view drawn over the middle of the bubble, which would take its taps. */
+    private static View coveringView(View bubble, View row) {
+        if (!bubble.isAttachedToWindow() || bubble.getWidth() == 0) return null;
+        int[] at = new int[2];
+        bubble.getLocationInWindow(at);
+        int x = at[0] + bubble.getWidth() / 2, y = at[1] + bubble.getHeight() / 2;
+        View inner = bubble;
+        while (inner != row && inner.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) inner.getParent();
+            for (int i = parent.indexOfChild(inner) + 1; i < parent.getChildCount(); i++) {
+                View other = parent.getChildAt(i);
+                if (other.getVisibility() != View.VISIBLE || !other.isClickable() && !other.isLongClickable()) continue;
+                other.getLocationInWindow(at);
+                if (x >= at[0] && x < at[0] + other.getWidth() && y >= at[1] && y < at[1] + other.getHeight()) return other;
+            }
+            inner = parent;
+        }
+        return null;
     }
 
     /**
@@ -1351,7 +1380,10 @@ public class MediaLibraryHook extends Feature {
             context = base;
         }
         Activity activity = context instanceof Activity ? (Activity) context : WppCore.getCurrentConversation();
-        if (activity == null) return;
+        if (activity == null) {
+            STAGES.hit("gallery_no_activity");
+            return;
+        }
         WORKER.execute(() -> {
             String title = null;
             try {
@@ -1477,8 +1509,7 @@ public class MediaLibraryHook extends Feature {
     /**
      * Custom media view for view-once substitute bubbles (not an ImageView/TextView, so Liquid
      * Glass's view-once text/icon tinting never recolors the photo, badge or overlaid timestamp).
-     * Draws center-cropped rounded media, optional top-start view-once "1" badge, a photo/video
-     * label next to it (a blurred preview does not tell which one it is), optional center
+     * Draws center-cropped rounded media, optional top-start view-once "1" badge, optional center
      * video play indicator, and (when there is no caption) a bottom scrim + original timestamp and
      * native delivery/read ticks.
      */
@@ -1489,9 +1520,6 @@ public class MediaLibraryHook extends Feature {
         private final boolean isVideo;
         private final ViewOnceMetaLine meta;
         private final Drawable viewOnceIcon;
-        final String kindLabel;
-        private final Drawable kindIcon;
-        private final Paint kindPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1512,12 +1540,6 @@ public class MediaLibraryHook extends Feature {
             this.isVideo = isVideo;
             this.meta = meta;
             this.viewOnceIcon = showViewOnceBadge ? loadViewOnceIcon(context) : null;
-            this.kindLabel = isVideo ? text(R.string.media_library_video, "Video")
-                    : text(R.string.media_library_photo, "Photo");
-            this.kindIcon = DesignUtils.getDrawable(isVideo ? R.drawable.ic_meta_video : R.drawable.ic_meta_photo);
-            kindPaint.setColor(Color.WHITE);
-            kindPaint.setTextSize(android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_SP, 12f, context.getResources().getDisplayMetrics()));
             bitmapPaint.setShader(new android.graphics.BitmapShader(bitmap, android.graphics.Shader.TileMode.CLAMP,
                     android.graphics.Shader.TileMode.CLAMP));
             badgeBgPaint.setColor(0x8A000000);
@@ -1570,7 +1592,6 @@ public class MediaLibraryHook extends Feature {
 
             if (isVideo) drawPlayButton(canvas, w / 2f, h / 2f);
             if (showViewOnceBadge) drawViewOnceBadge(canvas, w);
-            drawKindLabel(canvas, w);
             if (meta != null) {
                 meta.draw(canvas, w, h - Utils.dipToPixels(6), Utils.dipToPixels(8),
                         getLayoutDirection() == LAYOUT_DIRECTION_RTL);
@@ -1589,37 +1610,6 @@ public class MediaLibraryHook extends Feature {
             playTriangle.lineTo(cx + tri * 0.95f, cy);
             playTriangle.close();
             canvas.drawPath(playTriangle, glyphPaint);
-        }
-
-        /** A pill as high as the view-once badge, right after it (or in its place without one). */
-        private void drawKindLabel(Canvas canvas, int w) {
-            float margin = Utils.dipToPixels(8), height = Utils.dipToPixels(24), pad = Utils.dipToPixels(8);
-            float icon = kindIcon == null ? 0f : Utils.dipToPixels(14);
-            float gap = kindIcon == null ? 0f : Utils.dipToPixels(4);
-            float start = margin + (showViewOnceBadge ? height + Utils.dipToPixels(4) : 0f);
-            float textWidth = kindPaint.measureText(kindLabel);
-            boolean labelled = start + pad * 2 + icon + gap + textWidth <= w - margin;
-            if (!labelled && kindIcon == null) return;
-            float width = pad * 2 + icon + (labelled ? gap + textWidth : 0f);
-            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-            float left = rtl ? w - start - width : start;
-            RectF pill = new RectF(left, margin, left + width, margin + height);
-            canvas.drawRoundRect(pill, height / 2f, height / 2f, badgeBgPaint);
-            float inset = badgeStrokePaint.getStrokeWidth() / 2f;
-            pill.inset(inset, inset);
-            canvas.drawRoundRect(pill, height / 2f, height / 2f, badgeStrokePaint);
-            float centre = margin + height / 2f;
-            if (kindIcon != null) {
-                int iconLeft = Math.round(rtl ? left + width - pad - icon : left + pad);
-                int iconTop = Math.round(centre - icon / 2f);
-                kindIcon.setTint(Color.WHITE);
-                kindIcon.setBounds(iconLeft, iconTop, iconLeft + Math.round(icon), iconTop + Math.round(icon));
-                kindIcon.draw(canvas);
-            }
-            if (!labelled) return;
-            Paint.FontMetrics fm = kindPaint.getFontMetrics();
-            canvas.drawText(kindLabel, rtl ? left + pad : left + pad + icon + gap,
-                    centre - (fm.ascent + fm.descent) / 2f, kindPaint);
         }
 
         private void drawViewOnceBadge(Canvas canvas, int w) {
