@@ -11,12 +11,14 @@ import com.waenhancer.xposed.core.Feature;
 import com.waenhancer.xposed.core.WppCore;
 import com.waenhancer.xposed.core.components.FMessageWpp;
 import com.waenhancer.xposed.core.components.ProtocolTreeNodeWpp;
+import com.waenhancer.xposed.core.db.MessageDeviceSourceStore;
 import com.waenhancer.xposed.core.db.MessageHistory;
 import com.waenhancer.xposed.core.devkit.Beta10Resolvers;
 import com.waenhancer.xposed.core.devkit.Unobfuscator;
 import com.waenhancer.xposed.features.customization.HideSeenView;
 import com.waenhancer.xposed.features.general.Others;
 import com.waenhancer.xposed.utils.ReflectionUtils;
+import com.waenhancer.xposed.utils.Utils;
 
 import org.json.JSONObject;
 import org.luckypray.dexkit.query.enums.StringMatchType;
@@ -99,6 +101,7 @@ public class HideSeen extends Feature {
                             || key.remoteJid.isNull() || key.remoteJid.isStatus()) {
                         return;
                     }
+                    recordDeviceSource(fMessage, key.messageID);
                     // This method carries the delivery receipt; Hide Read alone must not cancel it.
                     boolean hideDelivered = checkPrivacyAndHideReceipt(key);
                     if (!hideDelivered) return;
@@ -128,6 +131,23 @@ public class HideSeen extends Feature {
                 }
             }
         });
+    }
+
+    /** The device is only on the live message, so keep it on arrival, before any chat is open. */
+    private void recordDeviceSource(FMessageWpp message, String messageId) {
+        if (!prefs.getBoolean("message_device_source", true)) return;
+        try {
+            int deviceId = message.getDeviceId();
+            if (deviceId < 0) return;
+            Utils.getExecutor().execute(() -> {
+                try {
+                    MessageDeviceSourceStore.getInstance().upsertDeviceId(messageId, deviceId);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+            // The indicator must never affect receipt handling.
+        }
     }
 
     private void loadPreferences() {

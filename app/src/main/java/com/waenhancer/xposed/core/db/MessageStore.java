@@ -139,6 +139,27 @@ public class MessageStore {
         return -1;
     }
 
+    private static volatile boolean authorDeviceUnavailable;
+
+    /**
+     * Device that sent a message (0 = phone, greater = linked device), or -1 when unknown.
+     * Fails closed for the whole process if the host schema lacks these tables or columns.
+     */
+    public int getAuthorDeviceId(long rowId) {
+        if (sqLiteDatabase == null || rowId <= 0 || authorDeviceUnavailable) return -1;
+        try (Cursor cursor = sqLiteDatabase.rawQuery(
+                "SELECT j.device FROM message_details d JOIN jid j ON j._id = d.author_device_jid"
+                        + " WHERE d.message_row_id = ?", new String[]{Long.toString(rowId)})) {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getInt(0) : -1;
+        } catch (android.database.sqlite.SQLiteException e) {
+            String reason = String.valueOf(e.getMessage());
+            if (reason.contains("no such")) authorDeviceUnavailable = true;
+            XposedBridge.log("[WAEX] Message device lookup failed: " + e.getClass().getSimpleName()
+                    + (authorDeviceUnavailable ? " (schema)" : ""));
+            return -1;
+        }
+    }
+
     public String getMediaFromID(long id) {
         if (sqLiteDatabase == null) return null;
         String[] columns = new String[]{"file_path"};

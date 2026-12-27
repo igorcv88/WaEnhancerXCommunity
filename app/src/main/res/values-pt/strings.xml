@@ -415,7 +415,7 @@
     <string name="style_of_stories_status">Estilo dos Stories/Status</string>
     <string name="style_of_stories_status_sum">Quando ativo, permite mudar o estilo dos Stories/Status para alguns modelos disponíveis no WhatsApp.</string>
     <string name="view_seen_tick">Indicador de visualização enviada</string>
-    <string name="view_seen_tick_sum">Mostra um olho ao lado de cada mensagem recebida cuja visualização foi retida: riscado enquanto não foi enviada, aberto e azul depois do envio</string>
+    <string name="view_seen_tick_sum">Mostra um olho ao lado de cada mensagem recebida cuja visualização foi retida: riscado enquanto não foi enviada, aberto depois do envio</string>
     <string name="receipt_glyph_sent">Visualização enviada</string>
     <string name="receipt_glyph_held">Visualização não enviada</string>
     <string name="text_color">Cor do texto</string>

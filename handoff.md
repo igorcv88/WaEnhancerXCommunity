@@ -7,11 +7,13 @@ This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent
 Branch `ccr-2fb17ef8-d64p7s`. Owner report: the receipt indicator (`hide_seen_view`) was greyed out, and its emoji dots and the phone/computer emoji looked bad.
 
 - Cause of the grey switch: `blueonreply` locks `hideread` with `setEnabled(false)`, and AndroidX disables every dependent of a disabled preference. The dependency is removed in both preference XMLs and in `waex_settings_map.json`; the indicator also covers groups, view-once and per-contact hiding. `PreferenceDependencyTest` guards it.
-- Receipt state is now `ReceiptGlyphView`: struck-through eye in the timestamp colour (held), open blue eye (sent), with a toast on tap. The view-once play button tint is blue/amber instead of pure green/red.
+- Receipt state is now `ReceiptGlyphView`: struck-through eye (held), open eye (sent), both in the timestamp colour, with a toast on tap. The view-once play button tint is blue/amber instead of pure green/red.
 - Device source is a `TextGlyphSpan` over an invisible marker in the timestamp, tinted from the text paint. It replaces the emoji suffix.
+- Owner device result on the first preview (2026-12-27): both eye states and the phone glyph draw on text rows, light on glass. The owner disliked the blue eye and wavered on showing nothing once sent; the grey open eye replaces it, because an empty slot cannot be told apart from a message without a record. Owner has not confirmed this choice.
+- Six received messages in that capture had no device glyph. Likely cause, not confirmed: the device exists only on the live message and was stored only when its row was bound. It is now also stored on arrival (`HideSeen.recordDeviceSource`), with a fallback to WhatsApp's `message_details.author_device_jid`. That schema was written from memory and not checked against a host database; if it is missing, one `Message device lookup failed ... (schema)` line is logged and the lookup stops.
 - Record lookup is per message on a cache miss. Before, a batch release or LRU eviction removed the indicator until the process restarted.
 - "Sent" means the module authorized and queued the receipt, not that the server confirmed it. In a release of more than `PendingReceiptBatch.MAX_SEND` (50) messages, older rows are marked released without being sent and also show as sent.
-- Validation: debug compile, unit tests, lint and the CI Python checks. Glyphs were rendered in a browser mock only. **No device run.**
+- Validation: debug compile, unit tests, lint and the CI Python checks. Glyphs were rendered in a browser mock only. Only the first preview ran on a device.
 - Next: install the PR preview, restart WhatsApp, then check the switch with Send Blue Ticks upon Reply on; the glyphs in text, media, voice, sticker and view-once rows, light and dark; and the held-to-sent change after a reply and after a reaction, confirming blue ticks on the sender's phone. This doubles as the open **Send Blue Ticks upon Reply** retest below; reaction release is not verified.
 
 ## Composer motion follow-up (2026-12-19)

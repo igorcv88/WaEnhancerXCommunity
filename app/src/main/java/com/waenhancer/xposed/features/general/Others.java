@@ -83,6 +83,7 @@ import java.util.HashSet;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import com.waenhancer.xposed.core.FeatureLoader;
+import com.waenhancer.xposed.core.db.MessageStore;
 import com.waenhancer.xposed.utils.TextGlyphSpan;
 import com.waenhancer.xposed.utils.DesignUtils;
 import com.waenhancer.xposed.features.customization.SeparateGroup;
@@ -1178,7 +1179,14 @@ public class Others extends Feature {
             MessageDeviceSourceStore.getInstance().upsertDeviceId(messageId, liveDeviceId);
             return liveDeviceId;
         }
-        return MessageDeviceSourceStore.getInstance().getDeviceId(messageId);
+        // A message reloaded from WhatsApp's database no longer carries its device.
+        int storedDeviceId = MessageDeviceSourceStore.getInstance().getDeviceId(messageId);
+        if (storedDeviceId >= 0) return storedDeviceId;
+        int hostDeviceId = MessageStore.getInstance().getAuthorDeviceId(fMessage.getRowId());
+        if (hostDeviceId >= 0) {
+            MessageDeviceSourceStore.getInstance().upsertDeviceId(messageId, hostDeviceId);
+        }
+        return hostDeviceId;
     }
 
     private void bindMessageDeviceSource(TextView textView, int kind) {

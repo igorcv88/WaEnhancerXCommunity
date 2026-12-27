@@ -552,7 +552,7 @@
     <string name="style_of_stories_status">Style of Stories/Status</string>
     <string name="style_of_stories_status_sum">Changes Stories/Status style to some models available on WhatsApp</string>
     <string name="view_seen_tick">Read Receipt Indicator</string>
-    <string name="view_seen_tick_sum">Shows an eye next to each received message whose read receipt was withheld: struck through while it is held back, open and blue once it has been sent</string>
+    <string name="view_seen_tick_sum">Shows an eye next to each received message whose read receipt was withheld: struck through while it is held back, open once it has been sent</string>
     <string name="receipt_glyph_sent">Read receipt sent</string>
     <string name="receipt_glyph_held">Read receipt not sent</string>
     <string name="text_color">Text Color</string>
