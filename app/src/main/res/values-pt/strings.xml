@@ -59,7 +59,7 @@
     <string name="separate_groups">Grupos separados</string>
     <string name="separate_groups_sum">Separe suas conversas por: Grupos, Conversas privadas, Atualizações, Ligações e Comunidades.</string>
     <string name="blueonreply">Enviar marca azul ao responder</string>
-    <string name="blueonreply_sum">Envia a marca azul ao responder à mensagem\n(OBSERVAÇÃO: Deve ter \"Ocultar visualização de mensagens\" ativo)</string>
+    <string name="blueonreply_sum">Envia a marca azul depois que você responde ou reage a uma mensagem, inclusive nas de visualização única. Uma visualização única que você abriu só aparece como aberta depois que a marca azul dela foi enviada, mesmo com \"Ocultar visualização única de mídia\" ativo\n(OBSERVAÇÃO: Deve ter \"Ocultar visualização de mensagens\" ativo)</string>
     <string name="hide_archived_chat">Ocultar conversas arquivadas</string>
     <string name="hide_archived_chat_sum">Para acessar clique 5 vezes ou segure o no nome \"WhatsApp\" na tela inicial</string>
     <string name="hide_once_view_seen">Ocultar visualização única de mídia</string>

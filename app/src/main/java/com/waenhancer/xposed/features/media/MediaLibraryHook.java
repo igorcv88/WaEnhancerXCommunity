@@ -52,6 +52,7 @@ import com.waenhancer.xposed.features.customization.CustomTime;
 import com.waenhancer.xposed.features.customization.HideSeenView;
 import com.waenhancer.xposed.features.general.DeviceSourceText;
 import com.waenhancer.xposed.features.general.Others;
+import com.waenhancer.xposed.features.general.SeenTick;
 import com.waenhancer.xposed.features.listeners.ConversationItemListener;
 import com.waenhancer.xposed.utils.ReflectionUtils;
 import com.waenhancer.xposed.utils.Utils;
@@ -634,12 +635,16 @@ public class MediaLibraryHook extends Feature {
         openGallery(activity, primary, alt != null && !alt.equals(primary) ? alt : null, title, openUuid);
     }
 
-    /** Opens the module gallery (or one item) for a chat given by raw JIDs. */
-    static void openGallery(Activity activity, String chatJid, String chatAltJid, String title, String openUuid) {
+    /**
+     * Opens the module gallery (or one item) for a chat given by raw JIDs.
+     *
+     * @return whether the module accepted the request
+     */
+    static boolean openGallery(Activity activity, String chatJid, String chatAltJid, String title, String openUuid) {
         String own = ownJid();
         if (own == null) {
             toast(R.string.media_library_no_account, "Account could not be identified");
-            return;
+            return false;
         }
         Bundle extras = new Bundle();
         extras.putString("own_jid", own);
@@ -656,7 +661,7 @@ public class MediaLibraryHook extends Feature {
         String token = result == null ? null : result.getString("token");
         if (token == null) {
             toast(R.string.media_library_unavailable, "The media library could not be opened");
-            return;
+            return false;
         }
         MAIN.post(() -> {
             try {
@@ -667,6 +672,7 @@ public class MediaLibraryHook extends Feature {
                 toast(R.string.media_library_unavailable, "The media library could not be opened");
             }
         });
+        return true;
     }
 
     // ------------------------------------------------------------------ inline presentation
@@ -1072,14 +1078,14 @@ public class MediaLibraryHook extends Feature {
             // a discrete view-once indicator and the original message timestamp; a tap opens the
             // copy, never WhatsApp's view-once viewer (which would consume the message).
             if (presentAsMediaBubble(row, thumb, bitmap, shown, message, isBlurred(ref), afterLayout)) {
-                redirectClick(row, thumb, ref, shown.uuid);
+                redirectClick(row, thumb, ref, shown.uuid, message);
                 shown(row, ref, shown);
             }
             return;
         }
         if (thumb.getWidth() == 0) return;
         // A tap opens the kept copy, as a tap opens a normal photo; restored on rebind.
-        redirectClick(row, thumb, ref, shown.uuid);
+        redirectClick(row, thumb, ref, shown.uuid, null);
         shown(row, ref, shown);
         Drawable overlay = new CopyDrawable(row.getResources(), bitmap,
                 text(R.string.media_library_badge, "Library copy"));
@@ -1098,7 +1104,7 @@ public class MediaLibraryHook extends Feature {
             chip.setContentDescription(text(R.string.media_library_open, "Open media library"));
             int size = Utils.dipToPixels(44);
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size, Gravity.CENTER);
-            chip.setOnClickListener(v -> openGalleryForRow(row, ref, shown.uuid));
+            chip.setOnClickListener(v -> openGalleryForRow(row, ref, shown.uuid, null));
             chip.setOnLongClickListener(v -> row.performLongClick());
             parent.addView(chip, params);
         }
@@ -1283,7 +1289,8 @@ public class MediaLibraryHook extends Feature {
      * consume the message, or its "Photo expired" dialog). The original listener is saved and put
      * back when the row is rebound; if it cannot be read, nothing is replaced.
      */
-    private static void redirectClick(ViewGroup row, View host, InlineBinder.Ref ref, String uuid) {
+    private static void redirectClick(ViewGroup row, View host, InlineBinder.Ref ref, String uuid,
+                                      FMessageWpp viewOnce) {
         View clickable = host;
         while (clickable != null && clickable != row && !clickable.hasOnClickListeners()) {
             clickable = clickable.getParent() instanceof View ? (View) clickable.getParent() : null;
@@ -1298,7 +1305,7 @@ public class MediaLibraryHook extends Feature {
         }
         if (!(original instanceof View.OnClickListener)) return;
         View target = clickable;
-        target.setOnClickListener(v -> openGalleryForRow(row, ref, uuid));
+        target.setOnClickListener(v -> openGalleryForRow(row, ref, uuid, viewOnce));
         XposedHelpers.setAdditionalInstanceField(row, TAG_CLICK, new Object[] { target, original });
     }
 
@@ -1306,8 +1313,10 @@ public class MediaLibraryHook extends Feature {
      * Opens the library item of a row in the chat the row's message belongs to. The chat comes
      * from the message key captured at bind time, never from the "current conversation", which on
      * tablets and after onNewIntent can name another chat.
+     *
+     * @param viewOnce the row's message when it is view-once, so that opening it can be reported
      */
-    private static void openGalleryForRow(View row, InlineBinder.Ref ref, String uuid) {
+    private static void openGalleryForRow(View row, InlineBinder.Ref ref, String uuid, FMessageWpp viewOnce) {
         if (ref == null || ref.chatJid == null || ref.chatJid.isEmpty()) return;
         Context context = row.getContext();
         while (!(context instanceof Activity) && context instanceof android.content.ContextWrapper) {
@@ -1324,7 +1333,9 @@ public class MediaLibraryHook extends Feature {
             } catch (Throwable ignored) {
             }
             String alt = ref.chatAltJid != null && !ref.chatAltJid.equals(ref.chatJid) ? ref.chatAltJid : null;
-            openGallery(activity, ref.chatJid, alt, title, uuid);
+            if (openGallery(activity, ref.chatJid, alt, title, uuid) && viewOnce != null) {
+                SeenTick.onViewOnceCopyOpened(viewOnce);
+            }
         });
     }
 

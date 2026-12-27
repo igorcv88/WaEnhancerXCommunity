@@ -34,7 +34,12 @@ public class MessageHistory extends SQLiteOpenHelper {
 
     public enum MessageType {
         MESSAGE_TYPE,
-        VIEW_ONCE_TYPE
+        VIEW_ONCE_TYPE,
+        /**
+         * View-once media the user opened; {@code viewed} means its "opened" receipt was released.
+         * Stored by ordinal: only append.
+         */
+        VIEW_ONCE_OPENED_TYPE
     }
 
     public static final String DATABASE_NAME = BuildConfig.APPLICATION_ID.replace('.', '_') + "_message_history.db";
