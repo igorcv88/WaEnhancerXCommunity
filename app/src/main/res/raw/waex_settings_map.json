@@ -545,7 +545,7 @@
               "value_type": "boolean",
               "default": true,
               "title": "Show Message Device Source",
-              "summary": "Shows whether a message was sent from the primary device or a linked device"
+              "summary": "Shows whether a received message was sent from the primary device or a linked device"
             },
             {
               "key": "doubletap2like",

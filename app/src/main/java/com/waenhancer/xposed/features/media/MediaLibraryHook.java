@@ -748,7 +748,7 @@ public class MediaLibraryHook extends Feature {
             long timestamp = InlinePresentation.resolveMessageTimestamp(answer.messageTimestamp, rowTimestamp);
             boolean showBadge = InlinePresentation.showViewOnceBadge(rowViewOnce, answer.viewOnce, answer.viewOnceKnown);
             boolean isVideo = answer.isVideo() || message.getMediaType() == 43;
-            int deviceKind = rowViewOnce && showDeviceSource
+            int deviceKind = rowViewOnce && showDeviceSource && !fromMe
                     ? deviceKindOf(task.ref.messageKey, message) : DeviceSourceText.UNKNOWN;
             Shown next = new Shown(InlineBinder.thumbnailKey(task.ref, answer), answer.uuid,
                     rowViewOnce, isVideo, caption, timestamp, showBadge, deviceKind);
