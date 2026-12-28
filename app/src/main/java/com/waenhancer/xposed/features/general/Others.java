@@ -1148,6 +1148,16 @@ public class Others extends Feature {
                 }
 
                 XposedHelpers.setAdditionalInstanceField(dateTextView, "wae_device_source_message_id", messageId);
+                if (key.isFromMe) {
+                    // Only received messages show their device. A recycled row may still carry the
+                    // glyph of the message it showed before.
+                    forEachTextView(viewGroup, textView -> {
+                        if (textView.getTag(com.waenhancer.R.id.wae_device_source_tag) != null) {
+                            bindMessageDeviceSource(textView, DeviceSourceText.UNKNOWN);
+                        }
+                    });
+                    return;
+                }
                 dateTextView.setTag(com.waenhancer.R.id.wae_device_source_tag, Boolean.TRUE);
 
                 CompletableFuture.supplyAsync(() -> {
@@ -1173,7 +1183,8 @@ public class Others extends Feature {
         handler.post(action);
     };
 
-    private int resolveMessageDeviceId(String messageId, FMessageWpp fMessage) {
+    /** Reads databases; not for the main thread. */
+    public static int resolveMessageDeviceId(String messageId, FMessageWpp fMessage) {
         int liveDeviceId = fMessage.getDeviceId();
         if (liveDeviceId >= 0) {
             MessageDeviceSourceStore.getInstance().upsertDeviceId(messageId, liveDeviceId);

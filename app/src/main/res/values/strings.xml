@@ -85,7 +85,7 @@
     <string name="separate_groups_unsupported_sum">WhatsApp updated and disabled the runtime hooks needed for Separate Groups. This feature is temporarily disabled on your version.</string>
     <string name="new_ui_group_filter_unsupported_sum">WhatsApp updated and disabled the runtime hooks needed for the new group filter UI. This feature is temporarily disabled on your version.</string>
     <string name="blueonreply">Send Blue Ticks upon Reply</string>
-    <string name="blueonreply_sum">Sends blue ticks after replying to a message\n(NOTE: Must have \"Hide Blue Ticks\" active)</string>
+    <string name="blueonreply_sum">Sends blue ticks after you reply or react to a message, view-once included. A view-once you opened shows as opened only once its blue tick was sent, even with \"Hide View Once Seen\" on\n(NOTE: Must have \"Hide Blue Ticks\" active)</string>
     <string name="hide_archived_chat">Hide Archived Chats</string>
     <string name="hide_archived_chat_sum">Hide archived chats, to access click 5 times or hold on the \"WhatsApp\" title in the header on Home Screen</string>
     <string name="hide_once_view_seen">Hide View Once Seen</string>
@@ -110,7 +110,7 @@
     <string name="show_edited_message_history">Show Edited Message History</string>
     <string name="show_edited_message_history_sum">Show edited message history when clicking \"Edited\" on a message</string>
     <string name="show_message_device_source">Show Message Device Source</string>
-    <string name="show_message_device_source_sum">Shows whether a message was sent from the primary device or a linked device</string>
+    <string name="show_message_device_source_sum">Shows whether a received message was sent from the primary device or a linked device</string>
     <string name="message_sent_via_phone">This message was sent via Phone</string>
     <string name="message_sent_via_linked_device">This message was sent via Linked Device</string>
     <string name="dnd_message">When Do Not Disturb mode is on, you will be unable to send or receive messages</string>
@@ -825,6 +825,13 @@ You can still try it, but please wait for a stable version — it will be launch
     <string name="media_library_sum">Adds “Keep in library” to the media viewer and a “Media library” entry to each conversation. Kept photos and videos are stored privately in the module and stay available when WhatsApp no longer has the file. Received view-once media is kept only with the switch below; other people\'s status posts are never kept.</string>
     <string name="media_library_keep_view_once">Keep received view-once</string>
     <string name="media_library_keep_view_once_sum">Automatically copies every received view-once photo and video into the media library while WhatsApp still has the file, so it keeps opening like a normal photo or video after WhatsApp stops providing it (for example “Photo expired”). Media WhatsApp already dropped before this was on cannot be recovered.</string>
+    <string name="view_once_blur">Blur view-once previews</string>
+    <string name="view_once_blur_sum">Shows view-once photos and videos in the conversation out of focus, like behind frosted glass, in their own colours. “Per conversation” adds “Blur view-once photos” to each conversation\'s ⋮ menu. “All conversations” blurs everywhere, and the same menu can show a single conversation. Tapping the preview opens the original.</string>
+    <string name="view_once_blur_off">Off</string>
+    <string name="view_once_blur_chat">Per conversation</string>
+    <string name="view_once_blur_all">All conversations</string>
+    <string name="view_once_blur_chat_on">Blur view-once photos</string>
+    <string name="view_once_blur_chat_off">Show view-once photos</string>
     <string name="media_library_open">Open media library</string>
     <string name="media_library_open_sum">Browse, verify, back up or delete the photos and videos you kept</string>
     <string name="media_library_title">Media library</string>

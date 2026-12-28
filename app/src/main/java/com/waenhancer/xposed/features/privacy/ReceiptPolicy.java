@@ -47,6 +47,17 @@ public final class ReceiptPolicy {
         return hideRead || hideDelivered || ghostMode;
     }
 
+    /**
+     * Whether the "opened" receipt of a view-once message may go out while read receipts are sent
+     * on demand: it follows that message's own read receipt.
+     *
+     * @param readReleased record of the message's read receipt, or {@code null} without one
+     * @param readHidden   whether this chat withholds read receipts
+     */
+    public static boolean allowOpened(Boolean readReleased, boolean readHidden) {
+        return readReleased != null ? readReleased : !readHidden;
+    }
+
     public static boolean recordHidden(boolean hideRead, boolean hideDelivered, String receiptType) {
         return hideDelivered || (hideRead && "read".equals(receiptType));
     }

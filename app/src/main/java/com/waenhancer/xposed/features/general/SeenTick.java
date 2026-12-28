@@ -28,6 +28,7 @@ import com.waenhancer.xposed.core.db.MessageHistory;
 import com.waenhancer.xposed.core.db.MessageStore;
 import com.waenhancer.xposed.core.devkit.Unobfuscator;
 import com.waenhancer.xposed.features.customization.HideSeenView;
+import com.waenhancer.xposed.features.privacy.HideSeen;
 import com.waenhancer.xposed.features.privacy.ReceiptRelease;
 import com.waenhancer.xposed.features.others.ReceiptSignalProbe;
 import com.waenhancer.xposed.features.listeners.MenuStatusListener;
@@ -70,6 +71,8 @@ public class SeenTick extends Feature {
     private static volatile FMessageWpp.UserJid currentJid;
     private static volatile String currentScreen = "none";
     private final ConcurrentHashMap<String, WeakReference<ImageView>> messageMap = new ConcurrentHashMap<>();
+
+    private static volatile SeenTick instance;
 
     public SeenTick(@NonNull ClassLoader loader, @NonNull SharedPreferences preferences) {
         super(loader, preferences);
@@ -128,7 +131,7 @@ public class SeenTick extends Feature {
 
     @Override
     public void doHook() throws Throwable {
-
+        instance = this;
 
         WaJobManagerMethod = Unobfuscator.loadBlueOnReplayWaJobManagerMethod(classLoader);
 
@@ -378,6 +381,7 @@ public class SeenTick extends Feature {
                     var messageID = fMessage.getKey().messageID;
                     MessageHistory.getInstance().updateViewedMessage(userJid.getPhoneRawString(), messageID, MessageHistory.MessageType.VIEW_ONCE_TYPE, true);
                     MessageHistory.getInstance().updateViewedMessage(userJid.getPhoneRawString(), messageID, MessageHistory.MessageType.MESSAGE_TYPE, true);
+                    MessageHistory.getInstance().updateViewedMessage(userJid.getPhoneRawString(), messageID, MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE, true);
                     sendBlueTickMedia(fMessage);
                     statuses.clear();
                     Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.sending_read_blue_tick, "Sending read receipt..."), Toast.LENGTH_SHORT);
@@ -404,6 +408,7 @@ public class SeenTick extends Feature {
                                 var messageID = fMessage.getKey().messageID;
                                 MessageHistory.getInstance().updateViewedMessage(rawJid, messageID, MessageHistory.MessageType.VIEW_ONCE_TYPE, true);
                                 MessageHistory.getInstance().updateViewedMessage(rawJid, messageID, MessageHistory.MessageType.MESSAGE_TYPE, true);
+                                MessageHistory.getInstance().updateViewedMessage(rawJid, messageID, MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE, true);
                                 sendBlueTickMedia(fMessage);
                                 statuses.clear();
                                 Utils.showToast(com.waenhancer.xposed.core.FeatureLoader.getModuleString(com.waenhancer.xposed.utils.Utils.getApplication(), R.string.sending_read_blue_tick, "Sending read receipt..."), Toast.LENGTH_SHORT);
@@ -603,7 +608,7 @@ public class SeenTick extends Feature {
 
     private static void updateMessageStatusView(String rawJid, List<FMessageWpp> messages) {
         for (var msg : messages) {
-            MessageHistory.getInstance().updateViewedMessage(rawJid, msg.getKey().messageID, MessageHistory.MessageType.MESSAGE_TYPE, true);
+            authorizeRead(rawJid, msg, true);
         }
         HideSeenView.updateAllBubbleViews();
     }
@@ -612,33 +617,114 @@ public class SeenTick extends Feature {
         CompletableFuture.runAsync(() -> {
             if (Objects.equals(userJid.getPhoneNumber(), Utils.getMyNumber()) || Objects.requireNonNullElse(userJid.getUserRawString(), "").contains("lid_me"))
                 return;
-            var hideSeenMessagesssages = MessageHistory.getInstance().getHideSeenMessages(userJid.getPhoneRawString(), MessageHistory.MessageType.MESSAGE_TYPE, false);
-            if (hideSeenMessagesssages == null) hideSeenMessagesssages = List.of();
-            var ids = new ArrayList<String>(hideSeenMessagesssages.size());
-            var resolved = new ArrayList<FMessageWpp>(hideSeenMessagesssages.size());
-            for (var message : hideSeenMessagesssages) {
-                ids.add(message.message);
-                resolved.add(message.getFMessage());
-            }
-            // Dev4Mod d2c71a5: bounded release of the newest messages; older/unresolvable rows
-            // are marked released in one transaction instead of being retried on every open.
-            var batch = PendingReceiptBatch.split(ids, resolved, PendingReceiptBatch.MAX_SEND);
-            var messages = new ArrayList<FMessageWpp>(batch.send);
-            if (!batch.markOnly.isEmpty()) {
-                MessageHistory.getInstance().updateViewedMessagesBatch(userJid.getPhoneRawString(),
-                        batch.markOnly, MessageHistory.MessageType.MESSAGE_TYPE, true);
-            }
-            Log.i(RECEIPT_TAG, "chat release pending=" + messages.size()
-                    + " markedOnly=" + batch.markOnly.size()
-                    + " rows=" + hideSeenMessagesssages.size() + " jid=" + jidKind(userJid));
-            if (messages.isEmpty())
-                return;
-            for (var m : messages) {
-                if (m.getMediaType() == 2) sendBlueTickMedia(m);
-            }
-            var sendedMessages = sendBlueTickMsg(userJid, messages);
-            updateMessageStatusView(userJid.getPhoneRawString(), sendedMessages);
+            releaseReads(userJid, MessageHistory.MessageType.MESSAGE_TYPE);
+            releaseReads(userJid, MessageHistory.MessageType.VIEW_ONCE_TYPE);
+            releaseOpened(userJid);
+            HideSeenView.updateAllBubbleViews();
         }, Utils.getExecutor());
+    }
+
+    private void releaseReads(FMessageWpp.UserJid userJid, MessageHistory.MessageType type) {
+        var rawJid = userJid.getPhoneRawString();
+        var pending = MessageHistory.getInstance().getHideSeenMessages(rawJid, type, false);
+        if (pending == null) pending = List.of();
+        var ids = new ArrayList<String>(pending.size());
+        var resolved = new ArrayList<FMessageWpp>(pending.size());
+        for (var message : pending) {
+            ids.add(message.message);
+            resolved.add(message.getFMessage());
+        }
+        // Dev4Mod d2c71a5: bounded release of the newest messages; older/unresolvable rows
+        // are marked released in one transaction instead of being retried on every open.
+        var batch = PendingReceiptBatch.split(ids, resolved, PendingReceiptBatch.MAX_SEND);
+        var messages = new ArrayList<FMessageWpp>(batch.send);
+        if (!batch.markOnly.isEmpty()) {
+            MessageHistory.getInstance().updateViewedMessagesBatch(rawJid, batch.markOnly, type, true);
+        }
+        Log.i(RECEIPT_TAG, "chat release type=" + type + " pending=" + messages.size()
+                + " markedOnly=" + batch.markOnly.size()
+                + " rows=" + pending.size() + " jid=" + jidKind(userJid));
+        if (messages.isEmpty()) return;
+        for (var m : messages) {
+            if (m.getMediaType() == 2) sendBlueTickMedia(m);
+        }
+        updateMessageStatusView(rawJid, sendBlueTickMsg(userJid, messages));
+    }
+
+    /**
+     * Publishes (or rolls back) the release of a read receipt. The gates in HideSeen look up a
+     * view-once message under its own type, whichever type its pending row was stored under.
+     */
+    private static boolean authorizeRead(String rawJid, FMessageWpp message, boolean viewed) {
+        var history = MessageHistory.getInstance();
+        var id = message.getKey().messageID;
+        boolean ordinary = history.updateViewedMessage(rawJid, id, MessageHistory.MessageType.MESSAGE_TYPE, viewed);
+        if (!message.isViewOnce()) return ordinary;
+        if (!viewed) return history.updateViewedMessage(rawJid, id, MessageHistory.MessageType.VIEW_ONCE_TYPE, false);
+        history.insertHideSeenMessage(rawJid, id, MessageHistory.MessageType.VIEW_ONCE_TYPE, true);
+        var stored = history.getHideSeenMessage(rawJid, id, MessageHistory.MessageType.VIEW_ONCE_TYPE);
+        return stored != null && stored.viewed;
+    }
+
+    /** "Opened" receipts of view-once media the user opened before its read receipt went out. */
+    private void releaseOpened(FMessageWpp.UserJid userJid) {
+        var pending = MessageHistory.getInstance().getHideSeenMessages(userJid.getPhoneRawString(),
+                MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE, false);
+        if (pending == null) return;
+        int sent = 0;
+        for (var item : List.copyOf(pending)) {
+            var message = item.getFMessage();
+            if (message != null && HideSeen.openedAllowed(message) && sendOpened(message)) sent++;
+        }
+        Log.i(RECEIPT_TAG, "opened release rows=" + pending.size() + " sent=" + sent);
+    }
+
+    private boolean sendOpened(FMessageWpp message) {
+        var rawJid = message.getKey().remoteJid.getPhoneRawString();
+        var id = message.getKey().messageID;
+        var type = MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE;
+        try {
+            ReceiptRelease.enqueue(List.of(message),
+                    item -> MessageHistory.getInstance().insertHideSeenMessage(rawJid, id, type, true),
+                    item -> MessageHistory.getInstance().updateViewedMessage(rawJid, id, type, false),
+                    () -> {
+                        try {
+                            enqueuePlayed(message);
+                        } catch (Error failure) {
+                            // XposedHelpers reports a missing constructor as an Error, which
+                            // would otherwise skip the rollback.
+                            throw new IllegalStateException(failure);
+                        }
+                    });
+            return true;
+        } catch (Exception failure) {
+            Log.w(RECEIPT_TAG, "opened receipt not queued: " + failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * The user opened the kept copy of a received view-once message, which WhatsApp never sees.
+     * With receipts on demand it counts as opening the message: reported now if the message's read
+     * receipt was already released, otherwise with the release. Otherwise the copy stays silent.
+     * Reads the database; not for the main thread.
+     */
+    public static void onViewOnceCopyOpened(FMessageWpp message) {
+        SeenTick feature = instance;
+        if (feature == null || !feature.prefs.getBoolean("blueonreply", false)) return;
+        try {
+            var key = message.getKey();
+            if (key == null || key.isFromMe || key.remoteJid == null || !message.isViewOnce()) return;
+            var rawJid = key.remoteJid.getPhoneRawString();
+            if (rawJid == null || key.messageID == null) return;
+            var type = MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE;
+            var opened = MessageHistory.getInstance().getHideSeenMessage(rawJid, key.messageID, type);
+            if (opened != null && opened.viewed) return;
+            MessageHistory.getInstance().insertHideSeenMessage(rawJid, key.messageID, type, false);
+            if (HideSeen.openedAllowed(message)) feature.sendOpened(message);
+        } catch (Throwable failure) {
+            Log.w(RECEIPT_TAG, "opened copy not recorded: " + failure.getClass().getSimpleName());
+        }
     }
 
     private List<FMessageWpp> sendBlueTickMsg(FMessageWpp.UserJid userJid, ArrayList<FMessageWpp> messages) {
@@ -705,15 +791,11 @@ public class SeenTick extends Feature {
                 // Every suppression layer reads the same record, including the direct guard.
                 ReceiptRelease.enqueue(groupMessages,
                         message -> {
-                            if (!MessageHistory.getInstance().updateViewedMessage(
-                                    userJid.getPhoneRawString(), message.getKey().messageID,
-                                    MessageHistory.MessageType.MESSAGE_TYPE, true)) {
+                            if (!authorizeRead(userJid.getPhoneRawString(), message, true)) {
                                 throw new IllegalStateException("Could not authorize pending read receipt");
                             }
                         },
-                        message -> MessageHistory.getInstance().updateViewedMessage(
-                                userJid.getPhoneRawString(), message.getKey().messageID,
-                                MessageHistory.MessageType.MESSAGE_TYPE, false),
+                        message -> authorizeRead(userJid.getPhoneRawString(), message, false),
                         () -> WaJobManagerMethod.invoke(mWaJobManager, sendJob));
 
                 sentMessages.addAll(groupMessages);
@@ -790,38 +872,43 @@ public class SeenTick extends Feature {
     private void sendBlueTickMedia(FMessageWpp fMessage) {
         CompletableFuture.runAsync(() -> {
             try {
-                var userJid = fMessage.getKey().remoteJid;
-                Object participant = null;
-                if (userJid.isGroup()) {
-                    participant = fMessage.getUserJid().userJid;
-                }
-                var sendPlayerClass = Unobfuscator.findFirstClassUsingName(classLoader, StringMatchType.Contains, "SendPlayedReceiptJob");
-                var constructor = sendPlayerClass.getDeclaredConstructors()[0];
-                var classParticipantInfo = constructor.getParameterTypes()[0];
-                var rowsId = new Long[]{fMessage.getRowId()};
-                var messageId = fMessage.getKey().messageID;
-                constructor = classParticipantInfo.getDeclaredConstructors()[0];
-                var parameterTypes = constructor.getParameterTypes();
-                var arguments = new Object[parameterTypes.length];
-                Object[] receiptFields = {userJid.userJid, participant, rowsId, new String[]{messageId}};
-                if (arguments.length < receiptFields.length) {
-                    throw new NoSuchMethodException("Played receipt constructor has fewer than four parameters");
-                }
-                System.arraycopy(receiptFields, 0, arguments, 0, receiptFields.length);
-                for (int i = receiptFields.length; i < arguments.length; i++) {
-                    if (parameterTypes[i] == boolean.class) {
-                        arguments[i] = false;
-                    } else if (parameterTypes[i].isPrimitive()) {
-                        throw new NoSuchMethodException("Unsupported played receipt constructor parameter");
-                    }
-                }
-                var participantInfo = constructor.newInstance(arguments);
-                var sendJob = XposedHelpers.newInstance(sendPlayerClass, participantInfo, false);
-                WaJobManagerMethod.invoke(mWaJobManager, sendJob);
+                enqueuePlayed(fMessage);
             } catch (Throwable e) {
                 logDebug(e);
             }
         }, Utils.getExecutor());
+    }
+
+    /** Queues WhatsApp's own played receipt: "played" for voice notes, "opened" for view-once. */
+    private void enqueuePlayed(FMessageWpp fMessage) throws Exception {
+        var userJid = fMessage.getKey().remoteJid;
+        Object participant = null;
+        if (userJid.isGroup()) {
+            participant = fMessage.getUserJid().userJid;
+        }
+        var sendPlayerClass = Unobfuscator.findFirstClassUsingName(classLoader, StringMatchType.Contains, "SendPlayedReceiptJob");
+        var constructor = sendPlayerClass.getDeclaredConstructors()[0];
+        var classParticipantInfo = constructor.getParameterTypes()[0];
+        var rowsId = new Long[]{fMessage.getRowId()};
+        var messageId = fMessage.getKey().messageID;
+        constructor = classParticipantInfo.getDeclaredConstructors()[0];
+        var parameterTypes = constructor.getParameterTypes();
+        var arguments = new Object[parameterTypes.length];
+        Object[] receiptFields = {userJid.userJid, participant, rowsId, new String[]{messageId}};
+        if (arguments.length < receiptFields.length) {
+            throw new NoSuchMethodException("Played receipt constructor has fewer than four parameters");
+        }
+        System.arraycopy(receiptFields, 0, arguments, 0, receiptFields.length);
+        for (int i = receiptFields.length; i < arguments.length; i++) {
+            if (parameterTypes[i] == boolean.class) {
+                arguments[i] = false;
+            } else if (parameterTypes[i].isPrimitive()) {
+                throw new NoSuchMethodException("Unsupported played receipt constructor parameter");
+            }
+        }
+        var participantInfo = constructor.newInstance(arguments);
+        var sendJob = XposedHelpers.newInstance(sendPlayerClass, participantInfo, false);
+        WaJobManagerMethod.invoke(mWaJobManager, sendJob);
     }
 
     @NonNull

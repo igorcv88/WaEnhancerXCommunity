@@ -43,6 +43,8 @@ public class HideSeen extends Feature {
     private boolean hideReadGroup;
     private boolean hideStatusView;
     private boolean hideReceipt;
+    private boolean blueOnReply;
+    private static volatile HideSeen instance;
 
     public HideSeen(ClassLoader loader, SharedPreferences preferences) {
         super(loader, preferences);
@@ -63,6 +65,7 @@ public class HideSeen extends Feature {
     @Override
     public void doHook() throws Exception {
         loadPreferences();
+        instance = this;
         hookSendReadReceiptJob();
         hookReceiptMethod();
         hookSenderPlayed();
@@ -158,6 +161,7 @@ public class HideSeen extends Feature {
         hideReadGroup = prefs.getBoolean("hideread_group", false);
         hideStatusView = prefs.getBoolean("hidestatusview", false);
         hideReceipt = prefs.getBoolean("hidereceipt", false);
+        blueOnReply = prefs.getBoolean("blueonreply", false);
     }
 
     private void hookSendReadReceiptJob() throws Exception {
@@ -552,7 +556,10 @@ public class HideSeen extends Feature {
     private void processSenderPlayed(XC_MethodHook.MethodHookParam param, FMessageWpp fMessage) {
         int mediaType = fMessage.getMediaType();
         boolean unknown = ReceiptPolicy.suppressUnknownPlayed(mediaType, hideAudioSeen, hideOnceSeen, ghostMode);
-        boolean hide = unknown || shouldHideViewOnce(fMessage) || shouldHideVoiceNote(mediaType);
+        // On demand, "opened" follows the message's read receipt instead of being always hidden.
+        boolean onDemand = blueOnReply && fMessage.isViewOnce();
+        boolean hide = unknown || shouldHideVoiceNote(mediaType)
+                || (onDemand ? !openedAllowed(fMessage) : shouldHideViewOnce(fMessage));
         if (hide) param.setResult(null);
 
         // A missing identity or a failed local write must not undo suppression.
@@ -561,7 +568,10 @@ public class HideSeen extends Feature {
             if (key == null || key.remoteJid == null || TextUtils.isEmpty(key.messageID)) return;
             String phoneRaw = key.remoteJid.getPhoneRawString();
             if (TextUtils.isEmpty(phoneRaw)) return;
-            if (hide) {
+            if (onDemand) {
+                MessageHistory.getInstance().insertHideSeenMessage(phoneRaw, key.messageID,
+                        MessageHistory.MessageType.VIEW_ONCE_OPENED_TYPE, !hide);
+            } else if (hide) {
                 MessageHistory.getInstance().insertHideSeenMessage(
                         phoneRaw, key.messageID, MessageHistory.MessageType.MESSAGE_TYPE, false);
             } else if (!hideOnceSeen && !ghostMode && fMessage.isViewOnce()) {
@@ -573,6 +583,26 @@ public class HideSeen extends Feature {
             HideSeenView.updateAllBubbleViews();
         } catch (RuntimeException failure) {
             diagnosticDegraded();
+        }
+    }
+
+    /**
+     * Whether a received view-once message may report "opened" now. Anything that cannot be
+     * established keeps the receipt held.
+     */
+    public static boolean openedAllowed(FMessageWpp message) {
+        HideSeen feature = instance;
+        if (feature == null) return false;
+        try {
+            FMessageWpp.Key key = message.getKey();
+            String phoneRaw = key.remoteJid.getPhoneRawString();
+            if (TextUtils.isEmpty(phoneRaw) || TextUtils.isEmpty(key.messageID)) return false;
+            MessageHistory.MessageSeenItem read = MessageHistory.getInstance().getHideSeenMessage(
+                    phoneRaw, key.messageID, MessageHistory.MessageType.VIEW_ONCE_TYPE);
+            return ReceiptPolicy.allowOpened(read == null ? null : read.viewed,
+                    feature.checkPrivacyAndHideSeen(key) || feature.checkPrivacyAndHideReceipt(key));
+        } catch (RuntimeException failure) {
+            return false;
         }
     }
 

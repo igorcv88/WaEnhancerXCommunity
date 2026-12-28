@@ -110,6 +110,7 @@ public class HideSeenView extends Feature {
         // A LID without a phone mapping has no key in the receipt records.
         var jid = userJid == null || userJid.isNull() ? null : userJid.getPhoneRawString();
         boolean known = jid != null && messageId != null;
+        boolean isViewOnce = fmessage.isViewOnce();
 
         ImageView view = viewGroup.findViewById(Utils.getID("view_once_control_icon", "id"));
         if (view != null) {
@@ -120,11 +121,49 @@ public class HideSeenView extends Feature {
                 view.setColorFilter(null);
             }
         }
-        ViewGroup dateWrapper = viewGroup.findViewById(Utils.getID("date_wrapper", "id"));
-        if (dateWrapper != null) {
-            bindGlyph(dateWrapper, known
-                    ? record(jid, messageId, MessageHistory.MessageType.MESSAGE_TYPE) : null);
+        int wrapperId = Utils.getID("date_wrapper", "id");
+        var receipt = known ? readReceipt(jid, messageId, isViewOnce) : null;
+        if (isViewOnce) {
+            // A view-once row has one date_wrapper in each of its large and small bodies.
+            bindAll(viewGroup, wrapperId, receipt);
+        } else if (viewGroup.findViewById(wrapperId) instanceof ViewGroup dateWrapper) {
+            bindGlyph(dateWrapper, receipt);
         }
+    }
+
+    private static void bindAll(ViewGroup parent, int wrapperId, MessageHistory.MessageSeenItem receipt) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            if (!(parent.getChildAt(i) instanceof ViewGroup child)) continue;
+            if (child.getId() == wrapperId) bindGlyph(child, receipt);
+            else bindAll(child, wrapperId, receipt);
+        }
+    }
+
+    /**
+     * The receipt gates in HideSeen consult the view-once record for a view-once message, so that
+     * record decides here too. The ordinary one only stands in when no view-once record exists.
+     */
+    private static MessageHistory.MessageSeenItem readReceipt(String jid, String messageId, boolean viewOnce) {
+        if (viewOnce) {
+            var item = record(jid, messageId, MessageHistory.MessageType.VIEW_ONCE_TYPE);
+            if (item != null) return item;
+        }
+        return record(jid, messageId, MessageHistory.MessageType.MESSAGE_TYPE);
+    }
+
+    /**
+     * Receipt state for a substitute bubble that hides the native footer: {@code null} for an own
+     * message, without a record, or with the indicator off. A record still being read arrives with
+     * the rebind that {@link #record} requests.
+     */
+    public static Boolean receiptSent(FMessageWpp message) {
+        if (!enabled || message == null) return null;
+        var key = message.getKey();
+        if (key == null || key.isFromMe || key.messageID == null || key.remoteJid == null
+                || key.remoteJid.isNull()) return null;
+        var jid = key.remoteJid.getPhoneRawString();
+        var receipt = jid == null ? null : readReceipt(jid, key.messageID, message.isViewOnce());
+        return receipt == null ? null : receipt.viewed;
     }
 
     @SuppressLint("ResourceType")

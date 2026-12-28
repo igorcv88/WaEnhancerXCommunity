@@ -398,6 +398,16 @@
         <item>conversations</item>
         <item>messages</item>
     </string-array>
+    <string-array name="view_once_blur_entries">
+        <item>@string/view_once_blur_off</item>
+        <item>@string/view_once_blur_chat</item>
+        <item>@string/view_once_blur_all</item>
+    </string-array>
+    <string-array name="view_once_blur_values">
+        <item>off</item>
+        <item>chat</item>
+        <item>all</item>
+    </string-array>
     <string-array name="pill_design_entries">
         <item>Regular (Classic)</item>
         <item>Pro (Refined)</item>

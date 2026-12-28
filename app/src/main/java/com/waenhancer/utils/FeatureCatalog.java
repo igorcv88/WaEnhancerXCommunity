@@ -926,6 +926,14 @@ public class FeatureCatalog {
                                 null,
                                 Arrays.asList("library", "gallery", "keep", "save", "photo", "video")));
 
+                catalog.add(new SearchableFeature("media_library_view_once_blur",
+                                context.getString(R.string.view_once_blur),
+                                context.getString(R.string.view_once_blur_sum),
+                                SearchableFeature.Category.MEDIA,
+                                SearchableFeature.FragmentType.MEDIA,
+                                null,
+                                Arrays.asList("blur", "pixelate", "censor", "hide", "view", "once", "photo", "nsfw")));
+
                 catalog.add(new SearchableFeature("download_video_note",
                                 context.getString(R.string.download_video_note),
                                 context.getString(R.string.download_video_note_sum),

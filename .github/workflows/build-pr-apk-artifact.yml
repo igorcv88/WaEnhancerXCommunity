@@ -269,29 +269,23 @@ jobs:
           mkdir -p preview
           OUTPUT="preview/WaEnhancerCommunity-PR${PR_NUMBER}-${SHORT_SHA}-signed.apk"
           cp "$SOURCE_APK" "$OUTPUT"
-          (cd preview && sha256sum "$(basename "$OUTPUT")" > "$(basename "$OUTPUT").sha256")
-          {
-            echo "PR=${PR_NUMBER}"
-            echo "SHA=${EXPECTED_SHA}"
-            echo "VERSION_NAME=${EXPECTED_VERSION_NAME}"
-            echo "VERSION_CODE=${EXPECTED_VERSION_CODE}"
-            echo "SIGNER_SHA256=${ACTUAL_CERT}"
-          } > preview/build-info.txt
           {
             echo "### Signed APK"
             echo "- APK: \`$(basename "$OUTPUT")\`"
             echo "- Application ID: \`${ACTUAL_ID}\`"
             echo "- Signing cert SHA-256: \`${ACTUAL_CERT}\`"
+            echo "- Commit: \`${EXPECTED_SHA}\`"
+            echo "- APK SHA-256: \`$(sha256sum "$OUTPUT" | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload signed APK as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: WaEnhancerCommunity-PR${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.short_sha }}
-          path: preview/
+          # One file, not zipped: the download is the APK itself, named after the file.
+          path: preview/*.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14
-          compression-level: 0
 
       - name: Remove temporary signing material
         if: always()

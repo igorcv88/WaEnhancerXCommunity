@@ -62,17 +62,7 @@ public class CustomTime extends Feature {
                 if (value instanceof Long millis) timestamp = millis;
                 else if (value instanceof java.util.Calendar calendar) timestamp = calendar.getTimeInMillis();
                 else return;
-                var date = new Date(timestamp);
-                var patternDefault = "HH:mm";
-                var patternSeconds = "HH:mm:ss";
-                if (ampm) {
-                    patternDefault = "hh:mm a";
-                    patternSeconds = "hh:mm:ss a";
-                }
-                var pattern = secondsToTime ? patternSeconds : patternDefault;
-                var formattedDate = new SimpleDateFormat(pattern, Locale.US).format(date);
-
-                param.setResult(getTextInHour(formattedDate));
+                param.setResult(format(timestamp, secondsToTime, ampm, prefs.getString("secondstotime", "")));
             }
         });
     }
@@ -83,9 +73,18 @@ public class CustomTime extends Feature {
         return "Seconds To Time";
     }
 
-    private String getTextInHour(String date) {
-        var summary = prefs.getString("secondstotime", "");
-        if (summary == null) return date;
-        else return date + " " + summary;
+    /** The user's custom message time, or {@code null} when WhatsApp's own format applies. */
+    public static String formatOrNull(SharedPreferences prefs, long timestamp) {
+        var seconds = prefs.getBoolean("segundos", false);
+        var ampm = prefs.getBoolean("ampm", false);
+        var suffix = prefs.getString("secondstotime", "");
+        if (!seconds && !ampm && (suffix == null || suffix.trim().isEmpty())) return null;
+        return format(timestamp, seconds, ampm, suffix).trim();
+    }
+
+    private static String format(long timestamp, boolean seconds, boolean ampm, String suffix) {
+        var pattern = ampm ? (seconds ? "hh:mm:ss a" : "hh:mm a") : (seconds ? "HH:mm:ss" : "HH:mm");
+        var time = new SimpleDateFormat(pattern, Locale.US).format(new Date(timestamp));
+        return suffix == null ? time : time + " " + suffix;
     }
 }

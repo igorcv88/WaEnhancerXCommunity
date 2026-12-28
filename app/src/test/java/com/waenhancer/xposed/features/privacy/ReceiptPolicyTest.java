@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReceiptPolicyTest {
+    @Test
+    public void openedFollowsTheReadReceiptOfTheSameMessage() {
+        assertFalse("held until a reply releases it", ReceiptPolicy.allowOpened(false, true));
+        assertTrue("released by a reply or reaction", ReceiptPolicy.allowOpened(true, true));
+        assertFalse("no record in a chat that hides reads", ReceiptPolicy.allowOpened(null, true));
+        assertTrue("the blue tick went out natively", ReceiptPolicy.allowOpened(null, false));
+        assertFalse("still held after hiding was turned off", ReceiptPolicy.allowOpened(false, false));
+    }
+
     @Test public void unknownPlayedRequiresAnActivePrivacyOption() {
         for (int flags = 0; flags < 8; flags++) {
             boolean audio = (flags & 1) != 0;

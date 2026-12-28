@@ -164,8 +164,8 @@ pill) is resized to a media bubble (`mediaBubbleSize`: 260dp wide capped at 3/4 
 height by aspect ratio clamped to 140–340dp), its children are hidden, and the copy is drawn over
 it center-cropped with 8dp anti-aliased rounded corners and no badge. A tap opens the copy, never
 WhatsApp's view-once viewer (which would consume the message) or the "Photo expired" dialog (the
-original click listener is saved and restored on rebind; if it cannot be read, nothing is
-replaced). On every rebind the size, child visibility, overlay and layout listener are undone,
+original click listener is saved and restored on rebind, unless WhatsApp has set another one by
+then; if it cannot be read, nothing is replaced). On every rebind the size, child visibility, overlay and layout listener are undone,
 each only if it is still the value this module set (a value WhatsApp's own bind wrote wins).
 
 Restore into WhatsApp (normal media) — **separate switch `media_library_restore_to_whatsapp`, on by
@@ -183,6 +183,14 @@ gallery apps; WhatsApp's storage manager may count or delete it again; a deletio
 WhatsApp or a file manager can be undone; cloud/WhatsApp backups may include it. Whether WhatsApp
 itself then treats the message as downloaded, and lists it in "Media, links and docs", is
 **unproven** (device check 11). When off or refused, the overlay is used.
+
+Blurred previews: `media_library_view_once_blur` (off, per conversation by default, all conversations) replaces
+the photo in a view-once bubble with an out-of-focus version of itself (`PreviewVeil`, a Gaussian of
+3.8% of the longer side). `ViewOnceBlur` holds the policy and the per-conversation choices, made in the
+conversation's ⋮ menu and stored in WhatsApp's private preferences. The bubble keeps its size, and a
+failed blur shows a plain colour, never the photo. The footer of the bubble (`ViewOnceMetaLine`) has
+the parts of a normal message: time, sending device, and ticks or the read-receipt eye. Videos show a play symbol. The bubble has its own click listener, because the native
+body does not always have one to replace.
 
 View-once tab in WhatsApp's media screen: `ViewOnceGalleryTab` adds a "View once" chip to
 `com.whatsapp.gallery.ui.MediaGalleryActivity` (`chip_layout`, IDs from the owner's 2026-11-26
