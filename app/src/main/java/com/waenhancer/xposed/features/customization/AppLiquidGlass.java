@@ -2881,7 +2881,18 @@ public final class AppLiquidGlass extends Feature {
 
         void bind(View view, Surface surface, boolean nativeMask) {
             // Resolved per bind: a page can be discovered before its bar is laid out or filled.
-            if (surface == Surface.SEARCH && view != null) view = searchPill(view);
+            if (surface == Surface.SEARCH && view != null) {
+                View named = view;
+                view = searchPill(named);
+                Binding early = view == named ? null : bindings.get(named);
+                if (early != null) {
+                    // The field was bound before its bar had a fill. Hand the glass over, or the
+                    // innermost-wins rule below keeps the small capsule for good.
+                    releaseBudget(early);
+                    early.restore(named);
+                    bindings.remove(named);
+                }
+            }
             if (surface == Surface.BUBBLES) return; // Shared consumers never enter LiveBudget/captureBehind.
             if (GlassProbe.enabled() && GlassProbe.composerNode(view)) {
                 GlassProbe.event("BIND_ATTEMPT", view,
