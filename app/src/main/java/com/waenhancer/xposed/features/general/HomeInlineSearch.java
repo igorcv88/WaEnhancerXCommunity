@@ -52,9 +52,13 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * Icon-mode search on the existing home chat list. No SearchFragment is created, no native
+ * Search on the existing home chat list. No SearchFragment is created, no native
  * RecyclerView adapter is replaced, and the existing search-bar surface keeps its glass owner.
  * Observe the verified native source. Only project the selected adapter on the UI thread.
+ *
+ * <p>Icon mode keeps the pill hidden until the menu action. Bar mode keeps WhatsApp's pill at
+ * rest and, when it is tapped, raises that same pill over the home header. A long press still
+ * opens WhatsApp's own search, the only route to message and media results.</p>
  */
 final class HomeInlineSearch {
 
@@ -64,6 +68,8 @@ final class HomeInlineSearch {
     private static final String TRACE_TAG = "WAEX/HomeInlineSearch";
 
     private final ClassLoader loader;
+    /** The pill is always visible and is itself the entry point. */
+    private final boolean barMode;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final WeakHashMap<Activity, ActivityState> activities = new WeakHashMap<>();
     private final int searchId;
@@ -77,8 +83,9 @@ final class HomeInlineSearch {
     private Field rowsField, adapterField, rootField;
     private ActivityState searchOwner;
 
-    HomeInlineSearch(ClassLoader loader) {
+    HomeInlineSearch(ClassLoader loader, boolean barMode) {
         this.loader = loader;
+        this.barMode = barMode;
         this.searchId = Utils.getID("my_search_bar", "id");
         this.innerId = Utils.getID("search_bar_inner_layout", "id");
         this.listId = Utils.getID("list", "id");
@@ -163,7 +170,7 @@ final class HomeInlineSearch {
                     if (!(param.thisObject instanceof Activity)) return;
                     MenuItem item = ((Menu) param.args[0]).findItem(menuId);
                     if (item == null) return;
-                    item.setVisible(true);
+                    if (!barMode) item.setVisible(true);
                     Activity activity = (Activity) param.thisObject;
                     item.setOnMenuItemClickListener(clicked -> toggle(activity));
                 }
@@ -178,7 +185,7 @@ final class HomeInlineSearch {
                     }
                 }));
             }
-            keepSearchMenuAvailable();
+            if (!barMode) keepSearchMenuAvailable();
             return true;
         } catch (Throwable t) {
             XposedBridge.log("[WAEX/HomeInlineSearch] compatibility unavailable; native search retained: " + t);
@@ -251,7 +258,7 @@ final class HomeInlineSearch {
                 }
                 scan(installed);
                 // A newly collapsed native bar needs another layout before presentation.
-                return installed.rows.isEmpty();
+                return barMode || installed.rows.isEmpty();
             }
         });
         scheduleScan(state);
@@ -298,6 +305,7 @@ final class HomeInlineSearch {
             row.configure();
             trace("pill-bound", "nativeTextCount=" + row.countNativeText());
         }
+        if (barMode) for (SearchRow row : state.rows.values()) row.positionEditor();
         if (state.active != null) {
             state.active.positionEditor();
             state.active.hideNativePlaceholders();
@@ -366,13 +374,20 @@ final class HomeInlineSearch {
         trace("icon-toggle", "state=open");
         state.active = target;
         searchOwner = state;
-        target.row.animate().cancel();
-        target.row.setVisibility(View.VISIBLE);
-        target.positionEditor();
-        target.row.post(() -> { if (target.owner.active == target) target.positionEditor(); });
-        target.row.setAlpha(0f);
-        target.row.setTranslationY(-dp(activity, 7));
-        target.row.animate().alpha(1f).translationY(0).setDuration(ANIMATION_MS).start();
+        if (barMode) {
+            target.adoptNativeLabel();
+            target.clear.setVisibility(View.VISIBLE);
+            target.positionEditor();
+            target.raise();
+        } else {
+            target.row.animate().cancel();
+            target.row.setVisibility(View.VISIBLE);
+            target.positionEditor();
+            target.row.post(() -> { if (target.owner.active == target) target.positionEditor(); });
+            target.row.setAlpha(0f);
+            target.row.setTranslationY(-dp(activity, 7));
+            target.row.animate().alpha(1f).translationY(0).setDuration(ANIMATION_MS).start();
+        }
         target.startPlaceholderGuard();
         target.editor.setVisibility(View.VISIBLE);
         if (PreviewMetrics.ENABLED) PreviewMetrics.emit(PreviewMetrics.Event.S01, 1, target.page.getWidth(), target.page.getHeight());
@@ -380,6 +395,23 @@ final class HomeInlineSearch {
         registerBack(state);
     }
 
+
+    /** Bar mode: the resting pill was tapped. */
+    private void openFromBar(SearchRow row) {
+        ActivityState state = row.owner;
+        if (state.active == row) {
+            focus(row);
+            return;
+        }
+        if (state.active != null) collapse(state, false);
+        SearchRow target = visibleRow(state);
+        if (target == row) open(state, row);
+        else {
+            // Unresolved page or adapter: WhatsApp's own search, never a dead tap.
+            trace("bar-native-fallback", "mounting=" + state.mounting);
+            row.openNative();
+        }
+    }
 
     private SearchRow visibleRow(ActivityState state) {
         // Bind by fragment root and native adapter, independent of the module RecyclerView loader.
@@ -417,7 +449,12 @@ final class HomeInlineSearch {
 
     private static boolean bound(View view, Object adapter) {
         if (view == null) return false;
-        try { return XposedHelpers.callMethod(view, "getAdapter") == adapter; }
+        try {
+            Object current = XposedHelpers.callMethod(view, "getAdapter");
+            // A ListView with header rows (the filter chips) wraps the adapter it was given.
+            if (current instanceof android.widget.WrapperListAdapter wrapper) current = wrapper.getWrappedAdapter();
+            return current == adapter;
+        }
         catch (Throwable ignored) { return false; }
     }
 
@@ -466,7 +503,10 @@ final class HomeInlineSearch {
         target.editor.setVisibility(View.GONE);
         target.stopPlaceholderGuard();
         target.restoreNativePlaceholders();
-        if (animate) {
+        if (barMode) {
+            target.clear.setVisibility(View.GONE);
+            target.lower(animate);
+        } else if (animate) {
             target.row.animate().cancel();
             target.row.animate().alpha(0f).translationY(-dp(state.activity, 7))
                     .setDuration(ANIMATION_MS).withEndAction(() -> {
@@ -660,6 +700,10 @@ final class HomeInlineSearch {
         final EditText editor;
         final android.widget.ImageButton clear;
         final int nativeMargin, nativeVisibility;
+        /** Bar mode: what the raise changed, so that lowering undoes exactly that. */
+        View raisedHeader, raisedList;
+        int listGrowth;
+        TextView nativeLabel;
         final WeakHashMap<TextView, NativeTextState> nativeText = new WeakHashMap<>();
         ViewTreeObserver.OnPreDrawListener placeholderGuard;
 
@@ -688,7 +732,11 @@ final class HomeInlineSearch {
             editor.setVisibility(View.GONE);
             touchGuard.setClickable(true);
             touchGuard.setContentDescription("Search conversations");
-            touchGuard.setOnClickListener(v -> focus(this));
+            touchGuard.setOnClickListener(v -> {
+                if (barMode) openFromBar(this);
+                else focus(this);
+            });
+            if (barMode) touchGuard.setOnLongClickListener(v -> owner.active == null && openNative());
             // This layer sits above WhatsApp's native search click targets, preventing the
             // SearchFragment transition while leaving the native glass pill underneath.
             row.addView(touchGuard, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
@@ -699,6 +747,11 @@ final class HomeInlineSearch {
             clear.setVisibility(View.GONE);
             clear.setOnClickListener(v -> {
                 if (owner.active != this) return;
+                // The raised pill covers the header, so an empty field needs a way out here.
+                if (barMode && editor.length() == 0) {
+                    collapse(owner, true);
+                    return;
+                }
                 editor.setText("");
                 focus(this);
             });
@@ -706,18 +759,145 @@ final class HomeInlineSearch {
             editor.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    clear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+                    clear.setVisibility(s.length() > 0 || (barMode && owner.active == SearchRow.this)
+                            ? View.VISIBLE : View.GONE);
                     if (searchOwner == owner && owner.active == SearchRow.this) updateQuery(s.toString());
                 }
                 @Override public void afterTextChanged(Editable s) { }
             });
 
+            if (barMode) return;
             if (row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
                 lp.topMargin = nativeMargin + dp(row.getContext(), SEARCH_GAP_DP);
                 row.setLayoutParams(lp);
             }
             row.setVisibility(View.GONE);
+        }
+
+        /** Bar mode: the typed text replaces WhatsApp's placeholder in place, size and colour. */
+        void adoptNativeLabel() {
+            List<TextView> labels = new ArrayList<>();
+            findNativeText(inner, labels, 0);
+            for (TextView label : labels) {
+                if (!label.isShown() || label.length() == 0 || label.getWidth() <= 0) continue;
+                nativeLabel = label;
+                editor.setHint(label.getText());
+                editor.setHintTextColor(label.getCurrentTextColor());
+                editor.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.getTextSize());
+                break;
+            }
+            int night = row.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            editor.setTextColor(night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    ? Color.WHITE : 0xff111b21);
+        }
+
+        /** WhatsApp's own click target under the touch guard. */
+        boolean openNative() {
+            View target = clickTarget(row, 0);
+            return target != null && target.performClick();
+        }
+
+        private View clickTarget(View view, int depth) {
+            if (depth > 6 || view == touchGuard || view == editor || view == clear
+                    || view.getVisibility() != View.VISIBLE) return null;
+            if (view.hasOnClickListeners()) return view;
+            if (!(view instanceof ViewGroup group)) return null;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = clickTarget(group.getChildAt(i), depth + 1);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        /**
+         * Moves the pill over the home header. Only translations are used above the list: its top
+         * margin and padding belong to HomeGlassChrome. Any unexpected geometry leaves the pill
+         * where it is, with the header visible, and the search still works there.
+         */
+        void raise() {
+            lower(false);
+            if (!(row.getParent() instanceof android.widget.LinearLayout container)
+                    || container.getOrientation() != android.widget.LinearLayout.VERTICAL) {
+                trace("bar-raise", "skipped=container");
+                return;
+            }
+            View header = owner.root.findViewById(Utils.getID("header", "id"));
+            View pager = owner.root.findViewById(Utils.getID("pager_holder", "id"));
+            if (header == null || pager == null || header.getParent() != pager.getParent() || !header.isShown()) {
+                trace("bar-raise", "skipped=header");
+                return;
+            }
+            View toolbar = header.findViewById(Utils.getID("toolbar", "id"));
+            if (toolbar == null || !toolbar.isShown()) toolbar = header;
+            int[] at = new int[2];
+            inner.getLocationInWindow(at);
+            int pillTop = at[1];
+            toolbar.getLocationInWindow(at);
+            int barTop = at[1];
+            container.getLocationInWindow(at);
+            int distance = HomeSearchActionPolicy.raiseDistance(pillTop, inner.getHeight(),
+                    barTop, toolbar.getHeight(), at[1]);
+            if (distance <= 0) {
+                trace("bar-raise", "skipped=geometry");
+                return;
+            }
+            raisedHeader = header;
+            header.animate().cancel();
+            // Its toolbar sits above the pager and would take the touches meant for the pill.
+            header.animate().alpha(0f).setDuration(ANIMATION_MS).withEndAction(() -> {
+                if (raisedHeader == header) header.setVisibility(View.INVISIBLE);
+            }).start();
+            row.animate().translationY(-distance).setDuration(ANIMATION_MS).start();
+            View list = listBelow(container);
+            if (list != null) {
+                raisedList = list;
+                listGrowth = distance;
+                growList(list, distance);
+                list.animate().cancel();
+                list.animate().translationY(-distance).setDuration(ANIMATION_MS).start();
+            }
+            trace("bar-raise", "distance=" + distance + " list=" + (list != null));
+        }
+
+        /** The list right under the pill, or null when something else is stacked in between. */
+        private View listBelow(ViewGroup container) {
+            for (int i = container.indexOfChild(row) + 1; i < container.getChildCount(); i++) {
+                View child = container.getChildAt(i);
+                if (child.getVisibility() == View.GONE) continue;
+                return child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams
+                        && (bound(child, adapter) || containsAdapter(child, adapter, 0)) ? child : null;
+            }
+            return null;
+        }
+
+        /** Extends the translated list at its bottom, so no empty strip shows there. */
+        private void growList(View list, int by) {
+            if (!(list.getLayoutParams() instanceof ViewGroup.MarginLayoutParams lp)) return;
+            lp.bottomMargin -= by;
+            list.setLayoutParams(lp);
+        }
+
+        void lower(boolean animate) {
+            View header = raisedHeader, list = raisedList;
+            raisedHeader = raisedList = null;
+            row.animate().cancel();
+            if (header != null) {
+                header.animate().cancel();
+                header.setVisibility(View.VISIBLE);
+                if (animate) header.animate().alpha(1f).setDuration(ANIMATION_MS).start();
+                else header.setAlpha(1f);
+            }
+            if (list != null) {
+                list.animate().cancel();
+                growList(list, -listGrowth);
+                listGrowth = 0;
+                if (animate) list.animate().translationY(0f).setDuration(ANIMATION_MS).start();
+                else list.setTranslationY(0f);
+            }
+            if (animate) row.animate().translationY(0f).setDuration(ANIMATION_MS).start();
+            else row.setTranslationY(0f);
         }
 
         void reserveIcons(View view, int origin, int[] span) {
@@ -745,6 +925,12 @@ final class HomeInlineSearch {
                     inner.getWidth() - Math.max(inset, inner.getPaddingRight())};
             reserveIcons(inner, innerPosition[0], span);
             boolean rtl = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            if (barMode && !rtl && nativeLabel != null && nativeLabel.isAttachedToWindow()) {
+                int[] label = new int[2];
+                nativeLabel.getLocationInWindow(label);
+                int start = label[0] - innerPosition[0] + nativeLabel.getPaddingLeft();
+                if (start > span[0] && start < inner.getWidth() / 2) span[0] = start;
+            }
             int clearSize = Math.min(dp(row.getContext(), 48), inner.getHeight());
             if (rtl) span[0] = Math.max(span[0], clearSize);
             else span[1] = Math.min(span[1], inner.getWidth() - clearSize);
@@ -847,6 +1033,7 @@ final class HomeInlineSearch {
         }
 
         void restore() {
+            if (barMode) lower(false);
             row.animate().cancel();
             stopPlaceholderGuard();
             restoreNativePlaceholders();
@@ -854,6 +1041,7 @@ final class HomeInlineSearch {
             row.removeView(clear);
             row.removeView(editor);
             row.removeView(touchGuard);
+            if (barMode) return;
             if (row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
                 lp.topMargin = nativeMargin;

@@ -2,6 +2,19 @@
 
 This is shared working state for Codex, Claude, GPT, Antigravity, and subsequent agents. See `AGENTS.md` for the rules. Update this document after each task; preserve decisions and evidence instead of treating earlier plans as completed work.
 
+## Home and in-chat search bars (2026-12-30)
+
+Branch `claude/search-bar-issues-wpdkgr` from `master@add383e4`. Owner report with five screenshots: tapping the home pill on Chats opened WhatsApp's search page, on Groups it drew a second bar over the header, and the in-chat search bar was an opaque black band without glass.
+
+- Cause on home: with `chatfilter=2` (Search bar, the default) no search hook was installed at all, so both taps ran WhatsApp's native routes. Only icon mode had `HomeInlineSearch`. That the owner uses mode 2 is inferred from the visible pill and the missing icon on Chats.
+- Home now: `HomeInlineSearch` also runs in bar mode. A tap raises the same pill over the header (translation only), fades the header out, moves the list up with it and filters the current page. Back, or the X on an empty field, lowers it. Geometry it does not recognise leaves the pill in place and still filters (`HomeSearchActionPolicy.raiseDistance`). An unresolved page or adapter forwards the tap to native search and logs `bar-native-fallback`.
+- **Trade-off:** inline search matches chat names and numbers only. WhatsApp's page also searches messages, photos and links. A long press on the resting pill opens it. The owner has not reviewed this gesture.
+- The adapter check now unwraps `WrapperListAdapter`; a list with header rows would have failed it.
+- In-chat bar: `ConversationGlassPanes` knew it only as `search_view_toolbar`. It now falls back to the header child holding a visible text field, clears the fills from that child down to the field, and hides a toolbar left visible underneath. That the id was renamed, or that a nested fill was opaque, is inferred from the screenshot. If the band is still black, capture the view tree under `search_fragment_and_toolbar_holder` with the bar open.
+- WhatsApp's own search page: the SEARCH glass was on the text field inside the pill. `AppLiquidGlass.searchPill` moves it to the filled bar around the field.
+- Validation: see the PR for checks. No device result.
+- Next, on a device, on Chats and Groups: tap, type, clear, X, Back with and without keyboard; swipe tabs and open a chat while searching, then check that the header returns; list position after closing; no empty strip at the bottom; archived row and filter chips; long press to the native page and its glass; light theme. In a chat: open and close search, glass on the bar, contact name not visible under it and back afterwards, wallpaper and business headers. Logs: `WAEX/HomeInlineSearch` (`bar-raise`, `bar-native-fallback`).
+
 ## Blurred view-once previews and full message footer (2026-12-27)
 
 Branch `ccr-2fb17ef8-d64p7s`, restarted from `master@3fcc8420` after #196 and #191 were merged on the owner's instruction. Their pending device checks below stay open; the owner approved #191 without a recorded device result.
@@ -118,7 +131,7 @@ The newest instruction wins. Check the archive entry before reversing one.
 - Conversations with the glass contact header hide the status bar and restore it on exit (archive L1498).
 - Scrolling behind the header and expanded footer, the bright rim and the default app-chrome refraction are approved (archive L1486).
 - `fab_second` stays hidden on every home tab, Calls included; no dial-pad replacement is wanted (archive L465).
-- Icon-mode search filters the home list in place and never opens WhatsApp's `SearchFragment` (archive L455).
+- Home search, in icon and bar mode, filters the list in place in the existing pill and does not open WhatsApp's `SearchFragment` or a second bar (archive L455; bar mode 2026-12-30).
 - In group chats the media viewer shows the sending participant, not the group title.
 - Recorder, pause/resume, draft re-entry, normal input geometry and full-conversation wallpaper were accepted on device (#117), and so were the adaptive composer, recorder and header colours, reply appearance and date position (#128, archive L1824). Keep those paths frozen, except for the scoped #192 composer geometry that still awaits its device check.
 - Bubble Colors tints the glass (linear-light colour filter) and never changes its opacity. Darkening or covering needs a new decision.

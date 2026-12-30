@@ -289,9 +289,7 @@ public class Others extends Feature {
         propsInteger.put(8522, status_style);
         propsInteger.put(8521, status_style);
 
-        if (!Objects.equals(filterChats, "2")) {
-            hookSearchbar(filterChats);
-        }
+        hookSearchbar(filterChats);
 
         if (disable_sensor_proximity) {
             disableSensorProximity();
@@ -1771,15 +1769,21 @@ public class Others extends Feature {
     }
 
     private void hookSearchbar(String filterChats) throws Exception {
-        if ("1".equals(filterChats)) {
+        boolean bar = "2".equals(filterChats);
+        if (bar || "1".equals(filterChats)) {
             try {
-                if (new HomeInlineSearch(classLoader).install()) {
+                if (new HomeInlineSearch(classLoader, bar).install()) {
                     // An unresolved host filter leaves the legacy icon/search route intact.
                     return;
                 }
             } catch (Throwable error) {
                 XposedBridge.log("[WAEX/HomeInlineSearch] skipped: " + error);
             }
+        }
+        if (bar) {
+            // Native bar and native search stay untouched.
+            XposedBridge.log("[WAEX/HomeInlineSearch] bar mode unavailable on this host; native search retained");
+            return;
         }
         Method searchbar = Unobfuscator.loadViewAddSearchBarMethod(classLoader);
         /* Log removed */

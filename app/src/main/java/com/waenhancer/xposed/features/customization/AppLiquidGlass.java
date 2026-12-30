@@ -1239,6 +1239,24 @@ public final class AppLiquidGlass extends Feature {
         return cached;
     }
 
+    /**
+     * WhatsApp's own search page names the text field, not the pill around it, so the glass drew
+     * a small capsule between the Back arrow and the pill's edge. Prefer the filled bar that
+     * holds the field; without one the named view is kept.
+     */
+    private static View searchPill(View named) {
+        if (!(named instanceof android.widget.EditText) && !"search_bar".equals(resourceName(named))) return named;
+        if (insideConversationHeader(named)) return named;
+        float limit = 72f * named.getResources().getDisplayMetrics().density;
+        android.view.ViewParent parent = named.getParent();
+        for (int i = 0; i < 4 && parent instanceof View; i++, parent = parent.getParent()) {
+            View bar = (View) parent;
+            if (bar.getHeight() > limit) break;
+            if (bar.getHeight() > 0 && bar.getWidth() > named.getWidth() && bar.getBackground() != null) return bar;
+        }
+        return named;
+    }
+
     private void report(String key, String message) {
         if (reported.add(key)) XposedBridge.log("[LiquidGlass/App] " + message);
     }
@@ -2514,9 +2532,10 @@ public final class AppLiquidGlass extends Feature {
             if (!LiquidGlassSettings.isEnabled(prefs, Surface.SEARCH)) return;
             View window = root.get();
             if (window == null) return;
-            for (View target : searchCandidates.keySet()) {
-                if (target == null || !target.isAttachedToWindow() || target.getRootView() != window
-                        || !target.isShown()) continue;
+            for (View named : searchCandidates.keySet()) {
+                if (named == null || !named.isAttachedToWindow() || named.getRootView() != window
+                        || !named.isShown()) continue;
+                View target = searchPill(named);
                 Binding binding = bindings.get(target);
                 if (binding == null) {
                     bind(target, Surface.SEARCH, false);
@@ -2861,6 +2880,8 @@ public final class AppLiquidGlass extends Feature {
         }
 
         void bind(View view, Surface surface, boolean nativeMask) {
+            // Resolved per bind: a page can be discovered before its bar is laid out or filled.
+            if (surface == Surface.SEARCH && view != null) view = searchPill(view);
             if (surface == Surface.BUBBLES) return; // Shared consumers never enter LiveBudget/captureBehind.
             if (GlassProbe.enabled() && GlassProbe.composerNode(view)) {
                 GlassProbe.event("BIND_ATTEMPT", view,

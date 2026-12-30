@@ -165,6 +165,10 @@ final class ConversationGlassPanes {
         int fullscreenTopInset;
         Float holderZ;
         final WeakHashMap<View, Drawable> clearedBackgrounds = new WeakHashMap<>();
+        /** The compact toolbar hidden under the glass search bar, and its own alpha. */
+        WeakReference<View> searchCovered = new WeakReference<>(null);
+        float searchCoveredAlpha = 1f;
+        boolean searching;
         final WeakHashMap<View, Drawable> clearedForegrounds = new WeakHashMap<>();
         /** The native icon tint, restored exactly when the composer glass is disabled. */
         final WeakHashMap<ImageView, ColorStateList> originalInputIconTints = new WeakHashMap<>();
@@ -539,6 +543,19 @@ final class ConversationGlassPanes {
         Screen screen = screens.get(root);
         if (screen == null || screen.suspended || !screen.headerOn) return;
         syncFmx(screen);
+        ViewGroup holder = screen.holder.get();
+        if (holder != null) {
+            // WhatsApp can close the bar or put its fill back without a layout.
+            View searchBar = searchBarOf(holder);
+            boolean searching = searchBar != null;
+            if (searching != screen.searching) {
+                screen.searching = searching;
+                syncHeader(screen);
+            }
+            if (!searching) uncoverToolbar(screen);
+            else if (screen.capsule != null && screen.capsule.getParent() == holder)
+                clearSearchFills(screen, holder, searchBar);
+        }
         positionStickyDate(screen, root);
     }
 
@@ -717,15 +734,15 @@ final class ConversationGlassPanes {
 
         // Resolve every required view and the capsule geometry first: a WhatsApp build that
         // renamed the toolbar or Back button must leave the header untouched, not half-floated.
-        View searchBar = findById(holder, "search_view_toolbar");
+        View searchBar = searchBarOf(holder);
         ViewGroup toolbar = null;
         int inset = Math.round(PILL_INSET_DP * d);
         int l = inset, r = holder.getWidth() - inset, t, b;
-        if (searchBar != null && searchBar.isShown() && searchBar.getWidth() > 0) {
+        if (searchBar != null) {
             t = 0;
             b = holder.getHeight();
         } else {
-            searchBar = null;
+            uncoverToolbar(screen);
             toolbar = toolbarOf(holder);
             if (toolbar == null || !toolbar.isShown()) return;
             // The band comes from the Back button, not the bar: the elements do not share a height.
@@ -744,7 +761,8 @@ final class ConversationGlassPanes {
         floatHeader(screen, holder);
         clearBackground(screen, holder);
         if (searchBar != null) {
-            clearBackground(screen, searchBar);
+            clearSearchFills(screen, holder, searchBar);
+            coverToolbar(screen, holder, searchBar);
         } else if (!screen.fmx.expanded) {
             clearBackground(screen, toolbar);
             if (toolbar.getForeground() != null) {
@@ -1145,7 +1163,7 @@ final class ConversationGlassPanes {
         FrameLayout card = fmx.host.get();
         if (card == null || !screen.headerOn || screen.suspended) return;
         ViewGroup holder = screen.holder.get();
-        View search = holder == null ? null : findById(holder, "search_view_toolbar");
+        View search = holder == null ? null : searchBarOf(holder);
         View upper = findById(card, FMX_UPPER_ID);
         View lower = findById(card, FMX_LOWER_ID);
         ViewGroup toolbar = holder == null ? null : toolbarOf(holder);
@@ -1717,6 +1735,8 @@ final class ConversationGlassPanes {
         screen.fmx.pane = null;
         screen.fmx.host.clear();
         restoreStickyDate(screen);
+        uncoverToolbar(screen);
+        screen.searching = false;
         restoreHeaderActions(screen);
         ViewGroup holder = screen.holder.get();
         removePane(screen.band);
@@ -3194,8 +3214,7 @@ final class ConversationGlassPanes {
     }
 
     private static int headerListPadding(Screen screen, ViewGroup holder, AbsListView list, int gap, boolean fmx) {
-        View search = fmx ? findById(holder, "search_view_toolbar") : null;
-        if (!fmx || search != null && search.isShown())
+        if (!fmx || searchBarOf(holder) != null)
             return Math.max(0, screenTop(holder) + holder.getHeight() - screenTop(list)) + gap;
 
         FmxHeader state = screen.fmx;
@@ -3420,6 +3439,57 @@ final class ConversationGlassPanes {
             if (v == stop) return false;
         }
         return false;
+    }
+
+    /**
+     * The visible in-chat search bar: WhatsApp's named one, or the header child that holds a
+     * visible text field on builds that renamed it. Null while the chat is not being searched.
+     */
+    private static View searchBarOf(ViewGroup holder) {
+        View named = findById(holder, "search_view_toolbar");
+        if (named != null && named.isShown() && named.getWidth() > 0) return named;
+        View node = shownField(holder, 0);
+        while (node != null && node.getParent() != holder) node = parentView(node);
+        return node;
+    }
+
+    private static View shownField(View view, int depth) {
+        if (depth > 8 || view instanceof GlassPane || view.getVisibility() != View.VISIBLE) return null;
+        if (view instanceof android.widget.EditText)
+            return view.isShown() && view.getWidth() > 0 && view.getHeight() > 0 ? view : null;
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View found = shownField(group.getChildAt(i), depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Only the bar and the branch down to its text field; siblings keep their own fills. */
+    private static void clearSearchFills(Screen screen, ViewGroup holder, View searchBar) {
+        clearBackground(screen, searchBar);
+        for (View view = shownField(searchBar, 0); view != null && view != holder; view = parentView(view))
+            clearBackground(screen, view);
+    }
+
+    /** WhatsApp's opaque search bar may cover a toolbar it leaves visible; glass would show it. */
+    private static void coverToolbar(Screen screen, ViewGroup holder, View searchBar) {
+        View toolbar = toolbarOf(holder);
+        if (toolbar == searchBar || toolbar == screen.searchCovered.get()) return;
+        uncoverToolbar(screen);
+        if (toolbar == null || !toolbar.isShown()) return;
+        screen.searchCovered = new WeakReference<>(toolbar);
+        screen.searchCoveredAlpha = toolbar.getAlpha();
+        toolbar.setAlpha(0f);
+    }
+
+    private static void uncoverToolbar(Screen screen) {
+        View toolbar = screen.searchCovered.get();
+        if (toolbar == null) return;
+        screen.searchCovered = new WeakReference<>(null);
+        // A value WhatsApp has set since then wins.
+        if (toolbar.getAlpha() == 0f) toolbar.setAlpha(screen.searchCoveredAlpha);
     }
 
     private static ViewGroup toolbarOf(ViewGroup holder) {
