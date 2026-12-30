@@ -169,6 +169,11 @@ final class ConversationGlassPanes {
         WeakReference<View> searchCovered = new WeakReference<>(null);
         float searchCoveredAlpha = 1f;
         boolean searching;
+        /** Native strips under the header (the pinned message), moved below the floating capsule. */
+        final WeakHashMap<View, com.waenhancer.theme.StickyDatePosition> strips = new WeakHashMap<>();
+        final WeakHashMap<View, Float> stripZ = new WeakHashMap<>();
+        /** Height the strips take below the header, their gap included. */
+        int stripSpan;
         final WeakHashMap<View, Drawable> clearedForegrounds = new WeakHashMap<>();
         /** The native icon tint, restored exactly when the composer glass is disabled. */
         final WeakHashMap<ImageView, ColorStateList> originalInputIconTints = new WeakHashMap<>();
@@ -525,6 +530,7 @@ final class ConversationGlassPanes {
 
             if (wantHeader) enableHeader(screen, holder); else if (screen.headerOn) disableHeader(screen);
             if (wantFooter) enableFooter(screen, footer, listHost); else if (screen.footerOn) disableFooter(screen);
+            positionStrips(screen, root);
             syncListPadding(screen);
             View date = screen.headerOn ? findById(root, "date_divider_header") : null;
             if (date != screen.stickyDate.get()) {
@@ -556,6 +562,7 @@ final class ConversationGlassPanes {
             else if (screen.capsule != null && screen.capsule.getParent() == holder)
                 clearSearchFills(screen, holder, searchBar);
         }
+        positionStrips(screen, root);
         positionStickyDate(screen, root);
     }
 
@@ -567,9 +574,90 @@ final class ConversationGlassPanes {
         float baseTop = screenTop(date) - current;
         float gap = 4f * date.getResources().getDisplayMetrics().density;
         float applied = screen.datePosition.place(current, baseTop,
-                screenTop(holder) + holder.getHeight(), screenTop(root) + screen.fullscreenTopInset, gap);
+                screenTop(holder) + holder.getHeight() + screen.stripSpan,
+                screenTop(root) + screen.fullscreenTopInset, gap);
         if (Float.compare(current, applied) != 0) date.setTranslationY(applied);
     }
+    /**
+     * WhatsApp stacks full-width strips, such as the pinned message, right below its header. The
+     * header floats here, so the content starts behind it and a strip would show between the
+     * capsules. Translation only: the native layout, animations and clicks stay as they are.
+     */
+    private static void positionStrips(Screen screen, View root) {
+        // The expanded business card owns the space under the header while it is open.
+        if (screen.suspended || screen.fmx.expanded) return;
+        ViewGroup holder = screen.holder.get();
+        View list = screen.list.get();
+        if (!screen.headerOn || holder == null || list == null || !holder.isLaidOut()) {
+            restoreStrips(screen, Collections.emptyList());
+            return;
+        }
+        float d = root.getResources().getDisplayMetrics().density;
+        int headerBottom = screenTop(holder) + holder.getHeight();
+        List<View> found = new ArrayList<>(2);
+        // Siblings of the list and of its containers, up to the container shared with the header.
+        for (View node = list; node != null && node != root; node = parentView(node)) {
+            if (!(node.getParent() instanceof ViewGroup)) break;
+            ViewGroup parent = (ViewGroup) node.getParent();
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View child = parent.getChildAt(i);
+                if (child != node && isHeaderStrip(screen, root, holder, child, headerBottom, 96f * d))
+                    found.add(child);
+            }
+            if (isAncestor(parent, holder)) break;
+        }
+        restoreStrips(screen, found);
+        if (found.isEmpty()) return;
+        float top = Float.MAX_VALUE, bottom = 0f;
+        for (View strip : found) {
+            float base = screenTop(strip) - strip.getTranslationY();
+            top = Math.min(top, base);
+            bottom = Math.max(bottom, base + strip.getHeight());
+        }
+        float gap = 4f * d;
+        for (View strip : found) {
+            com.waenhancer.theme.StickyDatePosition position = screen.strips.get(strip);
+            if (position == null) {
+                screen.strips.put(strip, position = new com.waenhancer.theme.StickyDatePosition());
+                screen.stripZ.put(strip, strip.getTranslationZ());
+                // Rows scroll behind the header, so they must pass behind the strip as well.
+                if (strip.getTranslationZ() < .5f) strip.setTranslationZ(.5f);
+            }
+            float current = strip.getTranslationY();
+            // One offset for the whole stack keeps WhatsApp's order and spacing.
+            float applied = position.place(current, top, headerBottom, 0f, gap);
+            if (Float.compare(current, applied) != 0) strip.setTranslationY(applied);
+        }
+        int span = Math.round(bottom - top + gap);
+        if (span != screen.stripSpan) {
+            screen.stripSpan = span;
+            list.requestLayout(); // the list padding follows on the next layout pass
+        }
+    }
+
+    private static boolean isHeaderStrip(Screen screen, View root, ViewGroup holder, View view,
+                                         int headerBottom, float maxHeight) {
+        if (view.getVisibility() != View.VISIBLE || view.getHeight() <= 0 || view.getHeight() > maxHeight
+                || view.getWidth() < root.getWidth() * .9f
+                || view instanceof GlassPane || view instanceof WallpaperUnderlay) return false;
+        View date = screen.stickyDate.get(), footer = screen.footer.get(), card = screen.fmx.host.get();
+        for (View owned : new View[]{holder, date, footer, card}) {
+            if (owned != null && (view == owned || isAncestor(view, owned) || isAncestor(owned, view))) return false;
+        }
+        return screenTop(view) - view.getTranslationY() < headerBottom;
+    }
+
+    /** Puts back every strip that is not in {@code keep}. */
+    private static void restoreStrips(Screen screen, List<View> keep) {
+        for (View strip : new ArrayList<>(screen.strips.keySet())) {
+            if (strip == null || keep.contains(strip)) continue;
+            strip.setTranslationY(screen.strips.remove(strip).restore(strip.getTranslationY()));
+            Float z = screen.stripZ.remove(strip);
+            if (z != null) strip.setTranslationZ(z);
+        }
+        if (keep.isEmpty()) screen.stripSpan = 0;
+    }
+
     private static void restoreStickyDate(Screen screen) {
         View date = screen.stickyDate.get();
         if (date != null) date.setTranslationY(screen.datePosition.restore(date.getTranslationY()));
@@ -1735,6 +1823,7 @@ final class ConversationGlassPanes {
         screen.fmx.pane = null;
         screen.fmx.host.clear();
         restoreStickyDate(screen);
+        restoreStrips(screen, Collections.emptyList());
         uncoverToolbar(screen);
         screen.searching = false;
         restoreHeaderActions(screen);
@@ -3193,7 +3282,7 @@ final class ConversationGlassPanes {
         ViewGroup holder = screen.holder.get();
         ViewGroup footerView = screen.footer.get();
         boolean fmx = screen.fmx.host.get() != null;
-        int top = header && holder != null ? headerListPadding(screen, holder, list, gap, fmx)
+        int top = header && holder != null ? headerListPadding(screen, holder, list, gap, fmx) + screen.stripSpan
                 : screen.listPadding[1];
         int bottom = footer && footerView != null
                 ? (screen.floatedFooterHeight == null ? footerView.getHeight() : screen.floatedFooterHeight)
