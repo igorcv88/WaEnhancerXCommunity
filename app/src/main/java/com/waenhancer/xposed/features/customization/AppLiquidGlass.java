@@ -95,6 +95,14 @@ public final class AppLiquidGlass extends Feature {
             return session == null || session.closed ? null : session.resolvedMaterial();
         }
         @Override public void report(String key, String message) { AppLiquidGlass.this.report(key, message); }
+        @Override public void bindStrip(View root, View strip) {
+            Session session = sessionFor(root);
+            if (session != null && !session.closed) session.bind(strip, Surface.CONVERSATION_HEADER, false);
+        }
+        @Override public void releaseStrip(View root, View strip) {
+            Session session = sessionFor(root);
+            if (session != null) session.unbind(strip);
+        }
     });
 
     public AppLiquidGlass(@NonNull ClassLoader loader, @NonNull SharedPreferences preferences) {
@@ -1237,6 +1245,24 @@ public final class AppLiquidGlass extends Feature {
         catch (android.content.res.Resources.NotFoundException ignored) { }
         if (cached == null) unknownResources.add(id); else resourceSurfaces.put(id, cached);
         return cached;
+    }
+
+    /**
+     * WhatsApp's own search page names the text field, not the pill around it, so the glass drew
+     * a small capsule between the Back arrow and the pill's edge. Prefer the filled bar that
+     * holds the field; without one the named view is kept.
+     */
+    private static View searchPill(View named) {
+        if (!(named instanceof android.widget.EditText) && !"search_bar".equals(resourceName(named))) return named;
+        if (insideConversationHeader(named)) return named;
+        float limit = 72f * named.getResources().getDisplayMetrics().density;
+        android.view.ViewParent parent = named.getParent();
+        for (int i = 0; i < 4 && parent instanceof View; i++, parent = parent.getParent()) {
+            View bar = (View) parent;
+            if (bar.getHeight() > limit) break;
+            if (bar.getHeight() > 0 && bar.getWidth() > named.getWidth() && bar.getBackground() != null) return bar;
+        }
+        return named;
     }
 
     private void report(String key, String message) {
@@ -2514,9 +2540,10 @@ public final class AppLiquidGlass extends Feature {
             if (!LiquidGlassSettings.isEnabled(prefs, Surface.SEARCH)) return;
             View window = root.get();
             if (window == null) return;
-            for (View target : searchCandidates.keySet()) {
-                if (target == null || !target.isAttachedToWindow() || target.getRootView() != window
-                        || !target.isShown()) continue;
+            for (View named : searchCandidates.keySet()) {
+                if (named == null || !named.isAttachedToWindow() || named.getRootView() != window
+                        || !named.isShown()) continue;
+                View target = searchPill(named);
                 Binding binding = bindings.get(target);
                 if (binding == null) {
                     bind(target, Surface.SEARCH, false);
@@ -2861,6 +2888,19 @@ public final class AppLiquidGlass extends Feature {
         }
 
         void bind(View view, Surface surface, boolean nativeMask) {
+            // Resolved per bind: a page can be discovered before its bar is laid out or filled.
+            if (surface == Surface.SEARCH && view != null) {
+                View named = view;
+                view = searchPill(named);
+                Binding early = view == named ? null : bindings.get(named);
+                if (early != null) {
+                    // The field was bound before its bar had a fill. Hand the glass over, or the
+                    // innermost-wins rule below keeps the small capsule for good.
+                    releaseBudget(early);
+                    early.restore(named);
+                    bindings.remove(named);
+                }
+            }
             if (surface == Surface.BUBBLES) return; // Shared consumers never enter LiveBudget/captureBehind.
             if (GlassProbe.enabled() && GlassProbe.composerNode(view)) {
                 GlassProbe.event("BIND_ATTEMPT", view,
@@ -2928,6 +2968,13 @@ public final class AppLiquidGlass extends Feature {
                 if (binding != null) binding.restore(view);
                 report("bind-" + surface, surface + " unchanged: " + error);
             } finally { installing = false; }
+        }
+
+        void unbind(View view) {
+            Binding binding = bindings.remove(view);
+            if (binding == null) return;
+            releaseBudget(binding);
+            binding.restore(view);
         }
 
         void close() {
