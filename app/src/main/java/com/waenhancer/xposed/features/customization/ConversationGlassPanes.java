@@ -89,6 +89,9 @@ final class ConversationGlassPanes {
         void report(String key, String message);
         /** Segmented (iOS-inspired) header and composer; off keeps the single capsules. */
         default boolean segmentedChrome() { return false; }
+        /** Header glass as the background of a native strip; a no-op while it is already bound. */
+        default void bindStrip(View root, View strip) { }
+        default void releaseStrip(View root, View strip) { }
     }
 
     /** One conversation window: what was changed and what to put back. */
@@ -172,6 +175,10 @@ final class ConversationGlassPanes {
         /** Native strips under the header (the pinned message), moved below the floating capsule. */
         final WeakHashMap<View, com.waenhancer.theme.StickyDatePosition> strips = new WeakHashMap<>();
         final WeakHashMap<View, Float> stripZ = new WeakHashMap<>();
+        /** Native horizontal margins: left, right, and 1 when they were start/end. */
+        final WeakHashMap<View, int[]> stripMargins = new WeakHashMap<>();
+        /** Hairline dividers of the strips, with their native alpha. */
+        final WeakHashMap<View, Float> stripLines = new WeakHashMap<>();
         /** Height the strips take below the header, their gap included. */
         int stripSpan;
         final WeakHashMap<View, Drawable> clearedForegrounds = new WeakHashMap<>();
@@ -581,9 +588,10 @@ final class ConversationGlassPanes {
     /**
      * WhatsApp stacks full-width strips, such as the pinned message, right below its header. The
      * header floats here, so the content starts behind it and a strip would show between the
-     * capsules. Translation only: the native layout, animations and clicks stay as they are.
+     * capsules. Each strip becomes a glass capsule of its own under the header, as wide as
+     * the whole row above it: from the Back circle to the end of the actions. The native content, animations and clicks stay.
      */
-    private static void positionStrips(Screen screen, View root) {
+    private void positionStrips(Screen screen, View root) {
         // The expanded business card owns the space under the header while it is open.
         if (screen.suspended || screen.fmx.expanded) return;
         ViewGroup holder = screen.holder.get();
@@ -614,7 +622,13 @@ final class ConversationGlassPanes {
             top = Math.min(top, base);
             bottom = Math.max(bottom, base + strip.getHeight());
         }
-        float gap = 4f * d;
+        // The same spacing as between the header's own segments, measured from the capsule.
+        float gap = CHROME_GAP_DP * d;
+        float edge = headerBottom;
+        FrameLayout.LayoutParams capsule = screen.capsule != null && screen.capsule.getParent() == holder
+                ? (FrameLayout.LayoutParams) screen.capsule.getLayoutParams() : null;
+        if (capsule != null && capsule.height > 0)
+            edge = Math.min(edge, screenTop(holder) + capsule.topMargin + capsule.height);
         for (View strip : found) {
             com.waenhancer.theme.StickyDatePosition position = screen.strips.get(strip);
             if (position == null) {
@@ -625,20 +639,105 @@ final class ConversationGlassPanes {
             }
             float current = strip.getTranslationY();
             // One offset for the whole stack keeps WhatsApp's order and spacing.
-            float applied = position.place(current, top, headerBottom, 0f, gap);
+            float applied = position.place(current, top, edge, 0f, gap);
             if (Float.compare(current, applied) != 0) strip.setTranslationY(applied);
+            if (capsule != null && capsule.width > 0) dressStrip(screen, root, holder, strip, d);
         }
-        int span = Math.round(bottom - top + gap);
+        int span = Math.max(0, Math.round(Math.max(top, edge + gap) + bottom - top - headerBottom));
         if (span != screen.stripSpan) {
             screen.stripSpan = span;
             list.requestLayout(); // the list padding follows on the next layout pass
         }
     }
 
+    private void dressStrip(Screen screen, View root, ViewGroup holder, View strip, float d) {
+        if (strip.getHeight() <= 2f * d) {
+            hideStripLine(screen, strip);
+            return;
+        }
+        // Loading bars and the like are moved, not turned into a capsule.
+        if (strip.getHeight() < 24f * d) return;
+        alignStrip(screen, holder, strip, Math.round(PILL_INSET_DP * d));
+        host.bindStrip(root, strip);
+        if (strip instanceof ViewGroup) clearStripFills(screen, strip, (ViewGroup) strip, d, 0);
+    }
+
+    /** Horizontal margins only, so the native content is laid out inside the capsule. */
+    private static void alignStrip(Screen screen, ViewGroup holder, View strip, int inset) {
+        if (!(strip.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)
+                || !(strip.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) strip.getParent();
+        int[] at = new int[2];
+        holder.getLocationOnScreen(at);
+        int left = at[0] + inset, right = at[0] + holder.getWidth() - inset;
+        parent.getLocationOnScreen(at);
+        int marginLeft = left - at[0] - parent.getPaddingLeft();
+        int marginRight = at[0] + parent.getWidth() - parent.getPaddingRight() - right;
+        if (marginLeft < 0 || marginRight < 0) return;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) strip.getLayoutParams();
+        if (!screen.stripMargins.containsKey(strip)) {
+            screen.stripMargins.put(strip, lp.isMarginRelative()
+                    ? new int[]{lp.getMarginStart(), lp.getMarginEnd(), 1}
+                    : new int[]{lp.leftMargin, lp.rightMargin, 0});
+        }
+        boolean rtl = parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int start = rtl ? marginRight : marginLeft, end = rtl ? marginLeft : marginRight;
+        if (lp.isMarginRelative() && lp.getMarginStart() == start && lp.getMarginEnd() == end) return;
+        lp.setMarginStart(start);
+        lp.setMarginEnd(end);
+        strip.setLayoutParams(lp);
+    }
+
+    /** Solid fills that span the strip would cover its glass; smaller and pressed states stay. */
+    private static void clearStripFills(Screen screen, View strip, ViewGroup group, float d, int depth) {
+        if (depth > 3) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child.getWidth() < strip.getWidth() * .9f) continue;
+            if (child.getHeight() > 0 && child.getHeight() <= 2f * d) {
+                hideStripLine(screen, child);
+                continue;
+            }
+            Drawable fill = child.getBackground();
+            if (child.getHeight() >= strip.getHeight() * .9f && (fill instanceof ColorDrawable
+                    || fill instanceof android.graphics.drawable.GradientDrawable)) clearBackground(screen, child);
+            if (child instanceof ViewGroup) clearStripFills(screen, strip, (ViewGroup) child, d, depth + 1);
+        }
+    }
+
+    private static void hideStripLine(Screen screen, View line) {
+        if (!screen.stripLines.containsKey(line)) screen.stripLines.put(line, line.getAlpha());
+        if (line.getAlpha() != 0f) line.setAlpha(0f);
+    }
+
+    private void undressStrip(Screen screen, View strip) {
+        View root = screen.root.get();
+        if (root != null) host.releaseStrip(root, strip);
+        restoreUnder(screen, strip);
+        for (View line : new ArrayList<>(screen.stripLines.keySet())) {
+            if (line != null && (line == strip || isAncestor(strip, line)))
+                line.setAlpha(screen.stripLines.remove(line));
+        }
+        int[] margins = screen.stripMargins.remove(strip);
+        if (margins == null || !(strip.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) strip.getLayoutParams();
+        if (margins[2] == 1) {
+            lp.setMarginStart(margins[0]);
+            lp.setMarginEnd(margins[1]);
+        } else {
+            // Integer.MIN_VALUE is the platform's "start/end not set".
+            lp.setMarginStart(Integer.MIN_VALUE);
+            lp.setMarginEnd(Integer.MIN_VALUE);
+            lp.leftMargin = margins[0];
+            lp.rightMargin = margins[1];
+        }
+        strip.setLayoutParams(lp);
+    }
+
     private static boolean isHeaderStrip(Screen screen, View root, ViewGroup holder, View view,
                                          int headerBottom, float maxHeight) {
         if (view.getVisibility() != View.VISIBLE || view.getHeight() <= 0 || view.getHeight() > maxHeight
-                || view.getWidth() < root.getWidth() * .9f
+                || (view.getWidth() < root.getWidth() * .9f && !screen.strips.containsKey(view))
                 || view instanceof GlassPane || view instanceof WallpaperUnderlay) return false;
         View date = screen.stickyDate.get(), footer = screen.footer.get(), card = screen.fmx.host.get();
         for (View owned : new View[]{holder, date, footer, card}) {
@@ -648,12 +747,13 @@ final class ConversationGlassPanes {
     }
 
     /** Puts back every strip that is not in {@code keep}. */
-    private static void restoreStrips(Screen screen, List<View> keep) {
+    private void restoreStrips(Screen screen, List<View> keep) {
         for (View strip : new ArrayList<>(screen.strips.keySet())) {
             if (strip == null || keep.contains(strip)) continue;
             strip.setTranslationY(screen.strips.remove(strip).restore(strip.getTranslationY()));
             Float z = screen.stripZ.remove(strip);
             if (z != null) strip.setTranslationZ(z);
+            undressStrip(screen, strip);
         }
         if (keep.isEmpty()) screen.stripSpan = 0;
     }

@@ -95,6 +95,14 @@ public final class AppLiquidGlass extends Feature {
             return session == null || session.closed ? null : session.resolvedMaterial();
         }
         @Override public void report(String key, String message) { AppLiquidGlass.this.report(key, message); }
+        @Override public void bindStrip(View root, View strip) {
+            Session session = sessionFor(root);
+            if (session != null && !session.closed) session.bind(strip, Surface.CONVERSATION_HEADER, false);
+        }
+        @Override public void releaseStrip(View root, View strip) {
+            Session session = sessionFor(root);
+            if (session != null) session.unbind(strip);
+        }
     });
 
     public AppLiquidGlass(@NonNull ClassLoader loader, @NonNull SharedPreferences preferences) {
@@ -2960,6 +2968,13 @@ public final class AppLiquidGlass extends Feature {
                 if (binding != null) binding.restore(view);
                 report("bind-" + surface, surface + " unchanged: " + error);
             } finally { installing = false; }
+        }
+
+        void unbind(View view) {
+            Binding binding = bindings.remove(view);
+            if (binding == null) return;
+            releaseBudget(binding);
+            binding.restore(view);
         }
 
         void close() {
